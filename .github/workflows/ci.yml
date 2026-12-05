@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Test & Pack (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Biome check (lint + format)
+        run: pnpm check
+
+      - name: TypeScript typecheck
+        run: pnpm typecheck
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Run Vitest suite
+        run: pnpm test
+
+      - name: Verify CLI npm tarball contents & bin shebang
+        working-directory: packages/cli
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const fs = require("node:fs");
+            const raw = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+            const pack = Array.isArray(raw) ? raw[0] : (raw.files ? raw : Object.values(raw)[0]);
+            if (!pack || !Array.isArray(pack.files)) {
+              throw new Error("Unexpected npm pack --json output structure");
+            }
+            const byPath = new Map(pack.files.map((f) => [f.path, f]));
+            const required = [
+              "package.json",
+              "README.md",
+              "LICENSE-MIT",
+              "LICENSE-APACHE",
+              "dist/cli.js",
+              "dist/index.js",
+              "dist/index.d.ts",
+            ];
+            for (const file of required) {
+              if (!byPath.has(file)) {
+                throw new Error(`Missing required tarball file: ${file}`);
+              }
+            }
+            const cliEntry = byPath.get("dist/cli.js");
+            if (typeof cliEntry.mode === "number" && (cliEntry.mode & 0o111) === 0) {
+              throw new Error(`Expected dist/cli.js to be executable, got mode ${cliEntry.mode.toString(8)}`);
+            }
+            const cliHead = fs.readFileSync("dist/cli.js", "utf8").split("\n")[0];
+            if (cliHead !== "#!/usr/bin/env node") {
+              throw new Error(`Unexpected dist/cli.js shebang: ${JSON.stringify(cliHead)}`);
+            }
+            console.log(`Verified ${pack.filename} (${pack.entryCount} files, ${pack.size} bytes)`);
+          '
+          rm -f pack.json

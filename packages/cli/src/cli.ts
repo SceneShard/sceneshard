@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { formatDoctorReport, runDoctor } from "./commands/doctor.js";
+import { formatInitReport, runInit } from "./commands/init.js";
+import { startPreviewCommand } from "./commands/preview.js";
+import type { HostingMode } from "./config/schema.js";
+import { getCliVersion } from "./version.js";
+
+const ROOT_HELP = `sceneshard v${getCliVersion()} — Edge hosting, streamed assets, and serverless multiplayer for Godot.
+
+Usage:
+  sceneshard <command> [options]
+
+Commands:
+  init               Detect project.godot & export_presets.cfg and scaffold sceneshard.config.ts
+  doctor             Validate project.godot, sceneshard.config.ts, Web export presets & toolchain
+  preview [dir]      Start a local COOP/COEP HTTP preview server for exported Godot 4 Web builds
+
+Global options:
+  -h, --help         Show help
+  -v, --version      Show CLI version
+
+Run \`sceneshard <command> --help\` for command-specific options.`;
+
+const INIT_HELP = `Usage: sceneshard init [options]
+
+Detect project.godot and export_presets.cfg and scaffold a typed sceneshard.config.ts.
+
+Options:
+  --dir <path>           Godot project root directory (default: current directory)
+  --preset <name>        Web export preset name override
+  --export-dir <path>    Web export output directory override
+  --hosting <mode>       Hosting mode: "hosted" (default) or "byoc"
+  --force                Overwrite an existing sceneshard.config.ts
+  -h, --help             Show this help`;
+
+const DOCTOR_HELP = `Usage: sceneshard doctor [options]
+
+Validate project.godot, sceneshard.config.ts, Godot 4 Web export presets, and local toolchain.
+
+Options:
+  --dir <path>           Godot project root directory (default: current directory)
+  --config <path>        Explicit path to sceneshard.config.ts
+  --json                 Output machine-readable JSON diagnostics
+  -h, --help             Show this help`;
+
+const PREVIEW_HELP = `Usage: sceneshard preview [dir] [options]
+
+Serve an exported Godot 4 Web build locally with COOP/COEP headers for SharedArrayBuffer support.
+
+Arguments:
+  [dir]                  Optional directory to serve (falls back to sceneshard.config.ts or export_presets.cfg)
+
+Options:
+  --dir <path>           Project directory used to resolve config/presets (default: current directory)
+  --config <path>        Explicit path to sceneshard.config.ts
+  --port <number>        Port to listen on (default: 8080; 0 picks an ephemeral port)
+  --host <host>          Host interface to bind (default: 127.0.0.1)
+  --no-coop-coep         Disable Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers
+  --coop-coep            Explicitly enable COOP/COEP headers (overrides config)
+  --open                 Open the preview URL in the default browser
+  -h, --help             Show this help`;
+
+function parsePortOption(raw: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid --port value "${raw}". Expected an integer between 0 and 65535.`);
+  }
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Invalid --port value "${raw}". Expected an integer between 0 and 65535.`);
+  }
+  return port;
+}
+
+function parseHostingOption(raw: string): HostingMode {
+  if (raw !== "hosted" && raw !== "byoc") {
+    throw new Error(`Invalid --hosting value "${raw}". Expected "hosted" or "byoc".`);
+  }
+  return raw;
+}
+
+export async function runCli(argv: string[]): Promise<number> {
+  const first = argv[0];
+
+  if (!first || first === "-h" || first === "--help" || first === "help") {
+    console.log(ROOT_HELP);
+    return 0;
+  }
+
+  if (first === "-v" || first === "--version") {
+    console.log(getCliVersion());
+    return 0;
+  }
+
+  const subArgs = argv.slice(1);
+
+  switch (first) {
+    case "init": {
+      const parsed = parseArgs({
+        args: subArgs,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          dir: { type: "string" },
+          preset: { type: "string" },
+          "export-dir": { type: "string" },
+          hosting: { type: "string" },
+          force: { type: "boolean", default: false },
+          help: { type: "boolean", short: "h", default: false },
+        },
+      });
+
+      if (parsed.values.help) {
+        console.log(INIT_HELP);
+        return 0;
+      }
+
+      const hosting = parsed.values.hosting ? parseHostingOption(parsed.values.hosting) : undefined;
+
+      const result = runInit({
+        ...(parsed.values.dir ? { cwd: parsed.values.dir } : {}),
+        ...(parsed.values.preset ? { preset: parsed.values.preset } : {}),
+        ...(parsed.values["export-dir"] ? { exportDir: parsed.values["export-dir"] } : {}),
+        ...(hosting ? { hosting } : {}),
+        force: parsed.values.force,
+      });
+
+      console.log(formatInitReport(result));
+      return 0;
+    }
+
+    case "doctor": {
+      const parsed = parseArgs({
+        args: subArgs,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          dir: { type: "string" },
+          config: { type: "string" },
+          json: { type: "boolean", default: false },
+          help: { type: "boolean", short: "h", default: false },
+        },
+      });
+
+      if (parsed.values.help) {
+        console.log(DOCTOR_HELP);
+        return 0;
+      }
+
+      const report = await runDoctor({
+        ...(parsed.values.dir ? { cwd: parsed.values.dir } : {}),
+        ...(parsed.values.config ? { configFile: parsed.values.config } : {}),
+      });
+
+      if (parsed.values.json) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(formatDoctorReport(report));
+      }
+
+      return report.ok ? 0 : 1;
+    }
+
+    case "preview": {
+      const parsed = parseArgs({
+        args: subArgs,
+        strict: true,
+        allowPositionals: true,
+        options: {
+          dir: { type: "string" },
+          config: { type: "string" },
+          port: { type: "string", short: "p" },
+          host: { type: "string" },
+          "no-coop-coep": { type: "boolean", default: false },
+          "coop-coep": { type: "boolean", default: false },
+          open: { type: "boolean", short: "o", default: false },
+          help: { type: "boolean", short: "h", default: false },
+        },
+      });
+
+      if (parsed.values.help) {
+        console.log(PREVIEW_HELP);
+        return 0;
+      }
+
+      if (parsed.positionals.length > 1) {
+        throw new Error(
+          `Expected at most one directory argument, received ${parsed.positionals.length}.`,
+        );
+      }
+
+      if (parsed.values["no-coop-coep"] && parsed.values["coop-coep"]) {
+        throw new Error("Cannot pass both --coop-coep and --no-coop-coep.");
+      }
+
+      const coopCoep = parsed.values["no-coop-coep"]
+        ? false
+        : parsed.values["coop-coep"]
+          ? true
+          : undefined;
+      const port = parsed.values.port ? parsePortOption(parsed.values.port) : undefined;
+      const targetDir = parsed.positionals[0];
+
+      const started = await startPreviewCommand({
+        ...(targetDir ? { targetDir } : {}),
+        ...(parsed.values.dir ? { cwd: parsed.values.dir } : {}),
+        ...(parsed.values.config ? { configFile: parsed.values.config } : {}),
+        ...(port !== undefined ? { port } : {}),
+        ...(parsed.values.host ? { host: parsed.values.host } : {}),
+        ...(coopCoep !== undefined ? { coopCoep } : {}),
+        open: parsed.values.open,
+      });
+
+      await new Promise<void>((resolveShutdown) => {
+        let closing = false;
+        const shutdown = () => {
+          if (closing) {
+            return;
+          }
+          closing = true;
+          process.off("SIGINT", shutdown);
+          process.off("SIGTERM", shutdown);
+          void started.server.close().finally(() => resolveShutdown());
+        };
+        process.on("SIGINT", shutdown);
+        process.on("SIGTERM", shutdown);
+      });
+
+      return 0;
+    }
+
+    default: {
+      console.error(`Unknown command: "${first}"\n`);
+      console.error(ROOT_HELP);
+      return 1;
+    }
+  }
+}
+
+function isDirectExecution(): boolean {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectExecution()) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Error: ${message}`);
+      process.exitCode = 1;
+    });
+}
