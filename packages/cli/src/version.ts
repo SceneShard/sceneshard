@@ -18,5 +18,5 @@ export function getCliVersion(): string {
   } catch {
     // Fall back to the release version if package.json cannot be read.
   }
-  return "0.0.1";
+  return "0.0.2";
 }

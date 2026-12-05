@@ -8,7 +8,6 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".mjs": "text/javascript; charset=utf-8",
   ".wasm": "application/wasm",
   ".pck": "application/octet-stream",
-  ".side.wasm": "application/wasm",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",

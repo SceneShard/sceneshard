@@ -1,5 +1,6 @@
 # SceneShard
 
+[![npm version](https://img.shields.io/npm/v/sceneshard.svg)](https://www.npmjs.com/package/sceneshard)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 **Edge hosting, streamed assets, and serverless multiplayer for Godot.**
@@ -8,9 +9,9 @@ SceneShard is an open-source toolchain and edge runtime for shipping Godot 4 Web
 
 ## Packages
 
-| Package                        | Description                                                                                                      | Version |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------- |
-| [`sceneshard`](./packages/cli) | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports | `0.0.1` |
+| Package                        | Description                                                                                                      | Changelog                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| [`sceneshard`](./packages/cli) | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports | [`CHANGELOG.md`](./packages/cli/CHANGELOG.md) |
 
 ## Quick Start (`sceneshard` CLI)
 
