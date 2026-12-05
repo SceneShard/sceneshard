@@ -1,2 +1,80 @@
-# sceneshard
-Edge hosting, streamed assets, and serverless multiplayer for Godot.
+# SceneShard
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
+**Edge hosting, streamed assets, and serverless multiplayer for Godot.**
+
+SceneShard is an open-source toolchain and edge runtime for shipping Godot 4 Web games cleanly—from zero-config local cross-origin isolated previews today to edge asset streaming, serverless multiplayer, and live playtesting on Cloudflare.
+
+## Packages
+
+| Package                        | Description                                                                                                      | Version |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------- |
+| [`sceneshard`](./packages/cli) | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports | `0.0.1` |
+
+## Quick Start (`sceneshard` CLI)
+
+Require **Node.js >= 22.15.0**.
+
+```bash
+# 1. Detect project.godot & export_presets.cfg and scaffold sceneshard.config.ts
+npx sceneshard init
+
+# 2. Check Godot 4 Web export configuration & local toolchain
+npx sceneshard doctor
+
+# 3. Preview an exported Godot 4 Web build locally with COOP/COEP headers
+npx sceneshard preview
+```
+
+Why `sceneshard preview`? Threaded and GDExtension Godot 4 Web exports require `SharedArrayBuffer`, which browsers only enable under cross-origin isolation (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`). `sceneshard preview` serves exported Godot 4 Web builds locally with COOP/COEP headers, accurate `application/wasm` / `.pck` MIME types, and `Cache-Control: no-store` out of the box—replacing manual `serve.py` workarounds. Pass `--no-coop-coep` when testing non-isolated hosting targets.
+
+### Typed Config (`sceneshard.config.ts`)
+
+```ts
+import { defineConfig } from "sceneshard";
+
+export default defineConfig({
+  project: {
+    name: "My Godot Game",
+    slug: "my-godot-game",
+  },
+  web: {
+    preset: "Web",
+    exportDir: "build/web",
+    godotVersion: "4.4",
+  },
+  hosting: {
+    mode: "hosted",
+  },
+  preview: {
+    host: "127.0.0.1",
+    port: 8080,
+    coopCoep: true,
+  },
+});
+```
+
+## Development
+
+```bash
+pnpm install        # Install workspace dependencies
+pnpm check          # Biome lint & format checks
+pnpm typecheck      # TypeScript type-checking
+pnpm build          # Build packages
+pnpm test           # Run Vitest unit & integration tests
+pnpm pack:cli       # Dry-run npm tarball inspection
+```
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contributor guidelines and [`SECURITY.md`](./SECURITY.md) for reporting vulnerabilities.
+
+## License
+
+Dual-licensed under either of:
+
+- **MIT License** ([`LICENSE-MIT`](./LICENSE-MIT))
+- **Apache License, Version 2.0** ([`LICENSE-APACHE`](./LICENSE-APACHE))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

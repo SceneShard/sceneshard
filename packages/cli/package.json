@@ -1,0 +1,56 @@
+{
+  "name": "sceneshard",
+  "version": "0.0.1",
+  "description": "CLI and zero-config local COOP/COEP preview server for Godot 4 Web exports — SceneShard toolchain",
+  "license": "MIT OR Apache-2.0",
+  "author": "Andrew Parker",
+  "homepage": "https://sceneshard.dev",
+  "bugs": {
+    "url": "https://github.com/SceneShard/sceneshard/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SceneShard/sceneshard.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "sceneshard",
+    "godot",
+    "godot4",
+    "web",
+    "wasm",
+    "coop",
+    "coep",
+    "sharedarraybuffer",
+    "preview",
+    "cli",
+    "gamedev"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "bin": {
+    "sceneshard": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "pnpm clean && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}
