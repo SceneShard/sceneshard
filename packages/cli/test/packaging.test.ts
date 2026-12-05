@@ -21,11 +21,11 @@ interface CliPackageJson {
 }
 
 describe("npm packaging hygiene & CLI command surface", () => {
-  it("enforces exact package.json metadata for OIDC Trusted Publishing and dual-licensing", () => {
-    const pkg = JSON.parse(readFileSync(resolve(cliDir, "package.json"), "utf8")) as CliPackageJson;
+  const pkg = JSON.parse(readFileSync(resolve(cliDir, "package.json"), "utf8")) as CliPackageJson;
 
+  it("enforces exact package.json metadata for OIDC Trusted Publishing and dual-licensing", () => {
     expect(pkg.name).toBe("sceneshard");
-    expect(pkg.version).toBe("0.0.1");
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
     expect(pkg.license).toBe("MIT OR Apache-2.0");
 
     // Explicitly no `ss` alias (collides with Linux `ss`)
@@ -40,7 +40,13 @@ describe("npm packaging hygiene & CLI command surface", () => {
     });
 
     expect(pkg.files).toEqual(
-      expect.arrayContaining(["dist", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]),
+      expect.arrayContaining([
+        "dist",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+      ]),
     );
 
     // Zero runtime dependencies
@@ -60,7 +66,7 @@ describe("npm packaging hygiene & CLI command surface", () => {
     expect(pkgApache).toContain("Copyright 2026 Andrew Parker");
   });
 
-  it("does not expose stubbed deploy or export commands in v0.0.1", async () => {
+  it("does not expose stubbed deploy or export commands", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect(await runCli(["deploy"])).toBe(1);
@@ -74,7 +80,7 @@ describe("npm packaging hygiene & CLI command surface", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       expect(await runCli(["--version"])).toBe(0);
-      expect(logSpy).toHaveBeenCalledWith("0.0.1");
+      expect(logSpy).toHaveBeenCalledWith(pkg.version);
 
       logSpy.mockClear();
       expect(await runCli(["--help"])).toBe(0);

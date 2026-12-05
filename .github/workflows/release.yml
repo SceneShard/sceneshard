@@ -34,7 +34,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: "https://registry.npmjs.org"
+          # Omit registry-url so setup-node does not write an empty _authToken .npmrc
+          # (npm defaults to registry.npmjs.org and exchanges the GitHub OIDC JWT directly).
           cache: pnpm
 
       - name: Verify npm >= 11.5.1 for OIDC Trusted Publishing

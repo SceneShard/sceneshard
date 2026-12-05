@@ -1,6 +1,6 @@
 {
   "name": "sceneshard",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "CLI and zero-config local COOP/COEP preview server for Godot 4 Web exports — SceneShard toolchain",
   "license": "MIT OR Apache-2.0",
   "author": "Andrew Parker",
@@ -44,6 +44,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],
