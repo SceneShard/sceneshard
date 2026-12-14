@@ -76,42 +76,6 @@ describe("validateConfig", () => {
     expect(withoutHosting.issues).toEqual([]);
   });
 
-  it("rejects legacy BYOC hosting mode and hosting.accountId with actionable migration errors", () => {
-    const legacyByoc = validateConfig({
-      project: { name: "Space Blaster" },
-      web: { exportDir: "dist/web" },
-      hosting: {
-        mode: "byoc",
-        domain: "play.example.com",
-        accountId: "0123456789abcdef0123456789abcdef",
-      },
-    });
-
-    expect(legacyByoc.valid).toBe(false);
-    expect(legacyByoc.issues.filter((i) => i.severity === "warning")).toEqual([]);
-
-    const modeError = legacyByoc.issues.find((i) => i.path === "hosting.mode");
-    expect(modeError?.severity).toBe("error");
-    expect(modeError?.message).toContain("SceneShard Cloud");
-    expect(modeError?.message).toMatch(/standard Godot Web build/i);
-
-    const accountIdError = legacyByoc.issues.find((i) => i.path === "hosting.accountId");
-    expect(accountIdError?.severity).toBe("error");
-    expect(accountIdError?.message).toContain("SceneShard Cloud");
-    expect(accountIdError?.message).toMatch(/standard Godot Web build/i);
-
-    const hostedWithAccountId = validateConfig({
-      project: { name: "Legacy Game" },
-      web: { exportDir: "build/web" },
-      hosting: { mode: "hosted", accountId: "abc123" },
-    });
-
-    expect(hostedWithAccountId.valid).toBe(false);
-    expect(hostedWithAccountId.issues).toHaveLength(1);
-    expect(hostedWithAccountId.issues[0]?.severity).toBe("error");
-    expect(hostedWithAccountId.issues[0]?.path).toBe("hosting.accountId");
-  });
-
   it("rejects non-object root values", () => {
     const result = validateConfig(null);
     expect(result.valid).toBe(false);
@@ -122,7 +86,7 @@ describe("validateConfig", () => {
     const result = validateConfig({
       project: { name: "", slug: "Invalid_Slug!" },
       web: { exportDir: "", preset: "  ", godotVersion: "not-a-version" },
-      hosting: { mode: "self-hosted", domain: "https://bad.example.com/path", accountId: "" },
+      hosting: { mode: "self-hosted", domain: "https://bad.example.com/path" },
       preview: { port: 70000, host: "", coopCoep: "yes" },
     });
 
@@ -137,7 +101,6 @@ describe("validateConfig", () => {
         "web.godotVersion",
         "hosting.mode",
         "hosting.domain",
-        "hosting.accountId",
         "preview.port",
         "preview.host",
         "preview.coopCoep",

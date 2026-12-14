@@ -256,31 +256,6 @@ describe("sceneshard doctor", () => {
     expect(isoCheck?.message).toContain("variant/extensions_support=true");
   });
 
-  it("fails config validation with migration guidance when legacy BYOC fields are present", async () => {
-    const dir = makeTempProject();
-    writeValidGodot4Project(dir);
-    writeFileSync(
-      join(dir, "sceneshard.config.ts"),
-      [
-        "export default {",
-        '  project: { name: "Legacy BYOC Game" },',
-        '  web: { preset: "Web", exportDir: "build/web", godotVersion: "4.4" },',
-        '  hosting: { mode: "byoc", accountId: "0123456789abcdef0123456789abcdef" },',
-        "};",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
-
-    const report = await runDoctor({ cwd: dir, probeToolchain: () => HEALTHY_TOOLCHAIN });
-    expect(report.ok).toBe(false);
-    const configCheck = report.checks.find((c) => c.id === "config.valid");
-    expect(configCheck?.status).toBe("fail");
-    expect(configCheck?.message).toContain("hosting.mode");
-    expect(configCheck?.message).toContain("hosting.accountId");
-    expect(configCheck?.message).toContain("SceneShard Cloud");
-  });
-
   it("reports missing godot binary, templates, and optional cf/wrangler with remediation hints", async () => {
     const dir = makeTempProject();
     writeValidGodot4Project(dir);
@@ -290,9 +265,7 @@ describe("sceneshard doctor", () => {
     expect(report.ok).toBe(true); // Missing local tools are warnings/info, not hard failures for preview
     expect(report.checks.find((c) => c.id === "toolchain.godot")?.status).toBe("warn");
     expect(report.checks.find((c) => c.id === "toolchain.web-templates")?.status).toBe("warn");
-    const cfCheck = report.checks.find((c) => c.id === "toolchain.cloudflare");
-    expect(cfCheck?.status).toBe("info");
-    expect(cfCheck?.remediation?.toLowerCase()).not.toContain("byoc");
+    expect(report.checks.find((c) => c.id === "toolchain.cloudflare")?.status).toBe("info");
   });
 
   it("fails on Godot 3 projects and unsupported Node versions", async () => {
