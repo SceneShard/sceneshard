@@ -5,7 +5,6 @@ import { parseArgs } from "node:util";
 import { formatDoctorReport, runDoctor } from "./commands/doctor.js";
 import { formatInitReport, runInit } from "./commands/init.js";
 import { startPreviewCommand } from "./commands/preview.js";
-import type { HostingMode } from "./config/schema.js";
 import { getCliVersion } from "./version.js";
 
 const ROOT_HELP = `sceneshard v${getCliVersion()} — Edge hosting, streamed assets, and serverless multiplayer for Godot.
@@ -32,7 +31,6 @@ Options:
   --dir <path>           Godot project root directory (default: current directory)
   --preset <name>        Web export preset name override
   --export-dir <path>    Web export output directory override
-  --hosting <mode>       Hosting mode: "hosted" (default) or "byoc"
   --force                Overwrite an existing sceneshard.config.ts
   -h, --help             Show this help`;
 
@@ -74,13 +72,6 @@ function parsePortOption(raw: string): number {
   return port;
 }
 
-function parseHostingOption(raw: string): HostingMode {
-  if (raw !== "hosted" && raw !== "byoc") {
-    throw new Error(`Invalid --hosting value "${raw}". Expected "hosted" or "byoc".`);
-  }
-  return raw;
-}
-
 export async function runCli(argv: string[]): Promise<number> {
   const first = argv[0];
 
@@ -106,7 +97,6 @@ export async function runCli(argv: string[]): Promise<number> {
           dir: { type: "string" },
           preset: { type: "string" },
           "export-dir": { type: "string" },
-          hosting: { type: "string" },
           force: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
         },
@@ -117,13 +107,10 @@ export async function runCli(argv: string[]): Promise<number> {
         return 0;
       }
 
-      const hosting = parsed.values.hosting ? parseHostingOption(parsed.values.hosting) : undefined;
-
       const result = runInit({
         ...(parsed.values.dir ? { cwd: parsed.values.dir } : {}),
         ...(parsed.values.preset ? { preset: parsed.values.preset } : {}),
         ...(parsed.values["export-dir"] ? { exportDir: parsed.values["export-dir"] } : {}),
-        ...(hosting ? { hosting } : {}),
         force: parsed.values.force,
       });
 

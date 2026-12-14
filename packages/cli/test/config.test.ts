@@ -55,19 +55,25 @@ describe("validateConfig", () => {
     expect(result.config?.project.name).toBe("Space Blaster");
   });
 
-  it("accepts a BYOC config with accountId and custom domain", () => {
-    const result = validateConfig({
+  it("accepts a config with hosting.domain without mode and allows omitting hosting entirely", () => {
+    const withDomainOnly = validateConfig({
       project: { name: "Space Blaster" },
       web: { exportDir: "dist/web" },
       hosting: {
-        mode: "byoc",
         domain: "play.example.com",
-        accountId: "0123456789abcdef0123456789abcdef",
       },
     });
 
-    expect(result.valid).toBe(true);
-    expect(result.issues).toEqual([]);
+    expect(withDomainOnly.valid).toBe(true);
+    expect(withDomainOnly.issues).toEqual([]);
+
+    const withoutHosting = validateConfig({
+      project: { name: "Desktop Companion" },
+      web: { exportDir: "build/web" },
+    });
+
+    expect(withoutHosting.valid).toBe(true);
+    expect(withoutHosting.issues).toEqual([]);
   });
 
   it("rejects non-object root values", () => {
@@ -80,7 +86,7 @@ describe("validateConfig", () => {
     const result = validateConfig({
       project: { name: "", slug: "Invalid_Slug!" },
       web: { exportDir: "", preset: "  ", godotVersion: "not-a-version" },
-      hosting: { mode: "self-hosted", domain: "https://bad.example.com/path", accountId: "" },
+      hosting: { mode: "self-hosted", domain: "https://bad.example.com/path" },
       preview: { port: 70000, host: "", coopCoep: "yes" },
     });
 
@@ -95,7 +101,6 @@ describe("validateConfig", () => {
         "web.godotVersion",
         "hosting.mode",
         "hosting.domain",
-        "hosting.accountId",
         "preview.port",
         "preview.host",
         "preview.coopCoep",
@@ -103,18 +108,18 @@ describe("validateConfig", () => {
     );
   });
 
-  it("emits warnings for unknown keys, Godot 3 version, and hosted accountId", () => {
+  it("emits warnings for unknown keys and Godot 3 version", () => {
     const result = validateConfig({
       project: { name: "Legacy Game" },
       web: { exportDir: "build/web", godotVersion: "3.5" },
-      hosting: { mode: "hosted", accountId: "abc123" },
+      hosting: { mode: "hosted", extraHostingKey: true },
       extraTopLevel: true,
     });
 
     expect(result.valid).toBe(true);
     const warnings = result.issues.filter((i) => i.severity === "warning");
     expect(warnings.map((w) => w.path)).toEqual(
-      expect.arrayContaining(["extraTopLevel", "web.godotVersion", "hosting.accountId"]),
+      expect.arrayContaining(["extraTopLevel", "web.godotVersion", "hosting.extraHostingKey"]),
     );
   });
 });

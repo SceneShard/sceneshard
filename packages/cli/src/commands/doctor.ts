@@ -457,11 +457,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     checks.push({
       id: "toolchain.cloudflare",
       category: "toolchain",
-      status: loadedConfig?.hosting?.mode === "byoc" ? "warn" : "info",
+      status: "info",
       title: "Cloudflare CLI (cf / wrangler)",
       message: "Neither `cf` nor `wrangler` CLI detected on PATH.",
       remediation:
-        "Optional for local `sceneshard preview`. For BYOC Cloudflare deploys, install Wrangler (`npm i -g wrangler`) or the Cloudflare `cf` CLI.",
+        "Optional — not required for local `sceneshard preview` or SceneShard Cloud hosting (only needed if you also deploy static Godot exports to Cloudflare Pages or Workers yourself).",
     });
   }
 

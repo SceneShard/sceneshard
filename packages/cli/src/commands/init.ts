@@ -1,11 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  type HostingMode,
-  type SceneShardConfig,
-  slugifyProjectName,
-  validateConfig,
-} from "../config/schema.js";
+import { type SceneShardConfig, slugifyProjectName, validateConfig } from "../config/schema.js";
 import { readExportPresets, selectWebPreset } from "../godot/export-presets.js";
 import { readProjectGodot } from "../godot/project.js";
 
@@ -14,8 +9,6 @@ export interface InitOptions {
   cwd?: string;
   /** Overwrite an existing `sceneshard.config.ts` if present. */
   force?: boolean;
-  /** Override detected hosting mode (`"hosted"` or `"byoc"`). */
-  hosting?: HostingMode;
   /** Override detected Web export preset name. */
   preset?: string;
   /** Override detected Web export directory. */
@@ -67,14 +60,18 @@ export function renderConfigTemplate(config: SceneShardConfig): string {
   lines.push("  },");
 
   if (config.hosting) {
-    lines.push("  hosting: {", `    mode: ${JSON.stringify(config.hosting.mode)},`);
+    const hostingLines: string[] = [];
+    if (config.hosting.mode) {
+      hostingLines.push(`    mode: ${JSON.stringify(config.hosting.mode)},`);
+    }
     if (config.hosting.domain) {
-      lines.push(`    domain: ${JSON.stringify(config.hosting.domain)},`);
+      hostingLines.push(`    domain: ${JSON.stringify(config.hosting.domain)},`);
     }
-    if (config.hosting.accountId) {
-      lines.push(`    accountId: ${JSON.stringify(config.hosting.accountId)},`);
+    if (hostingLines.length > 0) {
+      lines.push("  hosting: {", ...hostingLines, "  },");
+    } else {
+      lines.push("  hosting: {},");
     }
-    lines.push("  },");
   }
 
   if (config.preview) {
@@ -149,7 +146,6 @@ export function runInit(options: InitOptions = {}): InitResult {
 
   const presetName = options.preset ?? webPreset?.name ?? "Web";
   const exportDir = options.exportDir ?? webPreset?.exportDir ?? "build/web";
-  const hostingMode: HostingMode = options.hosting ?? "hosted";
 
   const config: SceneShardConfig = {
     project: {
@@ -162,7 +158,7 @@ export function runInit(options: InitOptions = {}): InitResult {
       ...(project.godotVersion ? { godotVersion: project.godotVersion } : {}),
     },
     hosting: {
-      mode: hostingMode,
+      mode: "hosted",
     },
     preview: {
       host: "127.0.0.1",
@@ -210,7 +206,7 @@ export function formatInitReport(result: InitResult): string {
     `  Godot version: ${result.detected.godotVersion ?? "not specified"}`,
     `  Web preset:    ${result.config.web.preset ?? "Web"}${result.detected.webPresetName ? " (from export_presets.cfg)" : " (default)"}`,
     `  Export dir:    ${result.config.web.exportDir}${result.detected.webExportDirFromPreset ? " (from export_presets.cfg)" : " (default)"}`,
-    `  Hosting mode:  ${result.config.hosting?.mode ?? "hosted"}`,
+    `  Hosting:       ${result.config.hosting?.domain ? `SceneShard Cloud (${result.config.hosting.domain})` : "SceneShard Cloud (hosted)"}`,
   ];
 
   if (result.warnings.length > 0) {
