@@ -28,7 +28,7 @@ Detects and parses `project.godot` and `export_presets.cfg` in your Godot 4 proj
 
 ```bash
 sceneshard init
-sceneshard init --dir ./my-game --hosting byoc --force
+sceneshard init --dir ./my-game --export-dir build/web --force
 ```
 
 ### `sceneshard doctor`

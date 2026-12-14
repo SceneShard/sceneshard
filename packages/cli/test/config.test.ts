@@ -55,8 +55,29 @@ describe("validateConfig", () => {
     expect(result.config?.project.name).toBe("Space Blaster");
   });
 
-  it("accepts a BYOC config with accountId and custom domain", () => {
-    const result = validateConfig({
+  it("accepts a config with hosting.domain without mode and allows omitting hosting entirely", () => {
+    const withDomainOnly = validateConfig({
+      project: { name: "Space Blaster" },
+      web: { exportDir: "dist/web" },
+      hosting: {
+        domain: "play.example.com",
+      },
+    });
+
+    expect(withDomainOnly.valid).toBe(true);
+    expect(withDomainOnly.issues).toEqual([]);
+
+    const withoutHosting = validateConfig({
+      project: { name: "Desktop Companion" },
+      web: { exportDir: "build/web" },
+    });
+
+    expect(withoutHosting.valid).toBe(true);
+    expect(withoutHosting.issues).toEqual([]);
+  });
+
+  it("rejects legacy BYOC hosting mode and hosting.accountId with actionable migration errors", () => {
+    const legacyByoc = validateConfig({
       project: { name: "Space Blaster" },
       web: { exportDir: "dist/web" },
       hosting: {
@@ -66,8 +87,29 @@ describe("validateConfig", () => {
       },
     });
 
-    expect(result.valid).toBe(true);
-    expect(result.issues).toEqual([]);
+    expect(legacyByoc.valid).toBe(false);
+    expect(legacyByoc.issues.filter((i) => i.severity === "warning")).toEqual([]);
+
+    const modeError = legacyByoc.issues.find((i) => i.path === "hosting.mode");
+    expect(modeError?.severity).toBe("error");
+    expect(modeError?.message).toContain("SceneShard Cloud");
+    expect(modeError?.message).toMatch(/standard Godot Web build/i);
+
+    const accountIdError = legacyByoc.issues.find((i) => i.path === "hosting.accountId");
+    expect(accountIdError?.severity).toBe("error");
+    expect(accountIdError?.message).toContain("SceneShard Cloud");
+    expect(accountIdError?.message).toMatch(/standard Godot Web build/i);
+
+    const hostedWithAccountId = validateConfig({
+      project: { name: "Legacy Game" },
+      web: { exportDir: "build/web" },
+      hosting: { mode: "hosted", accountId: "abc123" },
+    });
+
+    expect(hostedWithAccountId.valid).toBe(false);
+    expect(hostedWithAccountId.issues).toHaveLength(1);
+    expect(hostedWithAccountId.issues[0]?.severity).toBe("error");
+    expect(hostedWithAccountId.issues[0]?.path).toBe("hosting.accountId");
   });
 
   it("rejects non-object root values", () => {
@@ -103,18 +145,18 @@ describe("validateConfig", () => {
     );
   });
 
-  it("emits warnings for unknown keys, Godot 3 version, and hosted accountId", () => {
+  it("emits warnings for unknown keys and Godot 3 version", () => {
     const result = validateConfig({
       project: { name: "Legacy Game" },
       web: { exportDir: "build/web", godotVersion: "3.5" },
-      hosting: { mode: "hosted", accountId: "abc123" },
+      hosting: { mode: "hosted", extraHostingKey: true },
       extraTopLevel: true,
     });
 
     expect(result.valid).toBe(true);
     const warnings = result.issues.filter((i) => i.severity === "warning");
     expect(warnings.map((w) => w.path)).toEqual(
-      expect.arrayContaining(["extraTopLevel", "web.godotVersion", "hosting.accountId"]),
+      expect.arrayContaining(["extraTopLevel", "web.godotVersion", "hosting.extraHostingKey"]),
     );
   });
 });

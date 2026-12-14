@@ -1,9 +1,8 @@
 /**
- * Deployment model for a SceneShard project.
- * - `"hosted"`: SceneShard managed multi-tenant hosting (`*.sceneshard.app`).
- * - `"byoc"`: Bring Your Own Cloudflare account (`*.workers.dev` or custom zone).
+ * Web hosting mode for a SceneShard project.
+ * SceneShard web hosting is managed by SceneShard Cloud (`*.sceneshard.app` or a custom domain).
  */
-export type HostingMode = "hosted" | "byoc";
+export type HostingMode = "hosted";
 
 export interface ProjectConfig {
   /** Human-readable project name (typically matching Godot's `config/name`). */
@@ -22,12 +21,10 @@ export interface GodotWebExportConfig {
 }
 
 export interface HostingConfig {
-  /** Hosting mode: `"hosted"` (SceneShard SaaS) or `"byoc"` (Bring Your Own Cloudflare). */
-  mode: HostingMode;
+  /** Hosting mode (defaults to `"hosted"`, managed by SceneShard Cloud). */
+  mode?: HostingMode;
   /** Optional custom hostname (without protocol or path, e.g. `"play.studio.com"`). */
   domain?: string;
-  /** Optional Cloudflare account ID (applicable when `mode` is `"byoc"`). */
-  accountId?: string;
 }
 
 export interface PreviewConfig {
@@ -48,7 +45,11 @@ export interface SceneShardConfig {
   project: ProjectConfig;
   /** Godot 4 Web export configuration. */
   web: GodotWebExportConfig;
-  /** Optional hosting target configuration. */
+  /**
+   * Optional SceneShard Cloud web hosting configuration.
+   * Omit this section for local-only preview, third-party static web hosts, or future decoupled
+   * services (such as multiplayer) that do not use SceneShard web hosting.
+   */
   hosting?: HostingConfig;
   /** Optional local preview server defaults. */
   preview?: PreviewConfig;
@@ -74,7 +75,8 @@ const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 const ALLOWED_TOP_LEVEL_KEYS = new Set(["project", "web", "hosting", "preview"]);
 const ALLOWED_PROJECT_KEYS = new Set(["name", "slug"]);
 const ALLOWED_WEB_KEYS = new Set(["preset", "exportDir", "godotVersion"]);
-const ALLOWED_HOSTING_KEYS = new Set(["mode", "domain", "accountId"]);
+const ALLOWED_HOSTING_KEYS = new Set(["mode", "domain"]);
+const REMOVED_HOSTING_KEYS = new Set(["accountId"]);
 const ALLOWED_PREVIEW_KEYS = new Set(["port", "host", "coopCoep"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -86,9 +88,10 @@ function warnUnknownKeys(
   allowed: ReadonlySet<string>,
   prefix: string,
   issues: ConfigValidationIssue[],
+  ignored?: ReadonlySet<string>,
 ): void {
   for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) {
+    if (!allowed.has(key) && !ignored?.has(key)) {
       const fullPath = prefix ? `${prefix}.${key}` : key;
       issues.push({
         severity: "warning",
@@ -231,13 +234,16 @@ export function validateConfig(input: unknown): ConfigValidationResult {
         message: "`hosting` must be an object when provided.",
       });
     } else {
-      warnUnknownKeys(hosting, ALLOWED_HOSTING_KEYS, "hosting", issues);
+      warnUnknownKeys(hosting, ALLOWED_HOSTING_KEYS, "hosting", issues, REMOVED_HOSTING_KEYS);
 
-      if (hosting.mode !== "hosted" && hosting.mode !== "byoc") {
+      if (hosting.mode !== undefined && hosting.mode !== "hosted") {
         issues.push({
           severity: "error",
           path: "hosting.mode",
-          message: '`hosting.mode` must be either `"hosted"` or `"byoc"`.',
+          message:
+            hosting.mode === "byoc"
+              ? '`hosting.mode: "byoc"` has been removed. Use SceneShard Cloud hosting (`hosting.mode: "hosted"`, or omit `hosting.mode`), or export a standard Godot Web build directly to your preferred static host (such as itch.io, Cloudflare Pages, or S3).'
+              : '`hosting.mode` must be `"hosted"` (SceneShard Cloud hosting) when provided.',
         });
       }
 
@@ -252,21 +258,13 @@ export function validateConfig(input: unknown): ConfigValidationResult {
         }
       }
 
-      if (hosting.accountId !== undefined) {
-        if (typeof hosting.accountId !== "string" || hosting.accountId.trim().length === 0) {
-          issues.push({
-            severity: "error",
-            path: "hosting.accountId",
-            message: "`hosting.accountId` must be a non-empty string when provided.",
-          });
-        } else if (hosting.mode === "hosted") {
-          issues.push({
-            severity: "warning",
-            path: "hosting.accountId",
-            message:
-              '`hosting.accountId` is only used when `hosting.mode` is `"byoc"` and will be ignored in `"hosted"` mode.',
-          });
-        }
+      if ("accountId" in hosting && hosting.accountId !== undefined) {
+        issues.push({
+          severity: "error",
+          path: "hosting.accountId",
+          message:
+            '`hosting.accountId` has been removed along with legacy `"byoc"` hosting mode. Remove `hosting.accountId` to use SceneShard Cloud hosting, or export a standard Godot Web build directly to your preferred static host (such as itch.io, Cloudflare Pages, or S3).',
+        });
       }
     }
   }

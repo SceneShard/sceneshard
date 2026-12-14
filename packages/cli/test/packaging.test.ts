@@ -88,8 +88,20 @@ describe("npm packaging hygiene & CLI command surface", () => {
       expect(helpText).toContain("init");
       expect(helpText).toContain("doctor");
       expect(helpText).toContain("preview");
+
+      logSpy.mockClear();
+      expect(await runCli(["init", "--help"])).toBe(0);
+      const initHelp = String(logSpy.mock.calls[0]?.[0] ?? "");
+      expect(initHelp).not.toContain("--hosting");
+      expect(initHelp.toLowerCase()).not.toContain("byoc");
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it("rejects removed --hosting flag on sceneshard init", async () => {
+    await expect(runCli(["init", "--hosting", "byoc"])).rejects.toThrow(
+      /Unknown option '--hosting'/,
+    );
   });
 });
