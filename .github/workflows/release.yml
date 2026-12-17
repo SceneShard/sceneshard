@@ -6,6 +6,11 @@ on:
       - published
   workflow_dispatch:
     inputs:
+      package:
+        description: "Workspace package to pack or publish (e.g. packages/cli or @sceneshard/protocol)"
+        required: false
+        type: string
+        default: "packages/cli"
       dry_run:
         description: "Run build, tests, and npm pack --dry-run without publishing to npm"
         required: false
@@ -15,8 +20,8 @@ on:
 permissions: {}
 
 jobs:
-  publish-cli:
-    name: Publish sceneshard CLI via npm OIDC Trusted Publishing
+  publish:
+    name: Publish package via npm OIDC Trusted Publishing
     runs-on: ubuntu-latest
     environment: npm-publish
     permissions:
@@ -61,28 +66,20 @@ jobs:
           pnpm build
           pnpm test
 
-      - name: Verify release tag matches packages/cli/package.json version
-        if: github.event_name == 'release'
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("packages/cli/package.json", "utf8"));
-            const tag = process.env.RELEASE_TAG || "";
-            const expected = [`v${pkg.version}`, `sceneshard@${pkg.version}`];
-            if (!expected.includes(tag)) {
-              throw new Error(`Release tag "${tag}" does not match packages/cli version "${pkg.version}" (expected one of: ${expected.join(", ")})`);
-            }
-            console.log(`Release tag ${tag} matches sceneshard@${pkg.version}`);
-          '
+      - name: Resolve and validate target package & OIDC provenance metadata
+        id: target
+        run: node scripts/resolve-release-target.mjs
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
 
       - name: Dry-run pack (workflow_dispatch dry_run)
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        working-directory: packages/cli
+        working-directory: ${{ steps.target.outputs.package_dir }}
         run: npm pack --dry-run
 
-      - name: Publish sceneshard to npm with OIDC provenance
+      - name: Publish ${{ steps.target.outputs.package_name }} to npm with OIDC provenance
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
-        working-directory: packages/cli
+        working-directory: ${{ steps.target.outputs.package_dir }}
         run: npm publish --provenance --access public

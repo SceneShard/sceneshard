@@ -19,6 +19,20 @@ This document captures repository-wide conventions for contributors and coding a
 - Never add an `ss` binary alias for `sceneshard` (collides with Linux `ss`).
 - Respect Godot Foundation trademark rules: never put "Godot" in the primary brand name; keep positioning as _"Edge hosting, streamed assets, and serverless multiplayer for Godot."_
 
+## npm OIDC Trusted Publishing & Scoped `@sceneshard/*` Onboarding
+
+Automated releases publish via GitHub Actions OIDC Trusted Publishing (`.github/workflows/release.yml`, Node 24 / `npm >= 11.5.1`, `npm-publish` GitHub Environment) with cryptographic provenance and zero stored `NPM_TOKEN` secrets:
+
+- **Release tag conventions (`release: [published]`):**
+  - Unscoped `sceneshard` CLI (`packages/cli`): tag `v<version>` (e.g. `v0.0.3`).
+  - Public scoped `@sceneshard/<slug>` packages (`packages/<slug>`, e.g. `packages/protocol` -> `@sceneshard/protocol`): tag `<slug>-v<version>` (e.g. `protocol-v0.0.1`).
+- **New public `@sceneshard/<slug>` package bootstrap (one-time per new package):**
+  1. Ship real initial package functionality (no empty placeholder packages) with dual-license & provenance metadata verified by `node scripts/resolve-release-target.mjs`.
+  2. Run a one-time manual passkey-authenticated initial publish (`npm login`, then `cd packages/<slug> && npm publish --access public` — omit `--provenance` locally, since Sigstore provenance requires CI OIDC).
+  3. Grant `@sceneshard:developers` `read-write` access (`npm access grant read-write sceneshard:developers @sceneshard/<slug>`).
+  4. Attach **GitHub Actions OIDC Trusted Publishing** at `https://www.npmjs.com/package/@sceneshard/<slug>/access` (Owner: `SceneShard`, Repository: `sceneshard`, Workflow: `release.yml`, Environment: `npm-publish`) and disallow static token publishing.
+  5. Run `npm logout` locally; publish all subsequent versions via `<slug>-v<version>` GitHub Releases.
+
 ## Verification Before Pushing
 
 Run the full local verification pipeline before opening or updating a PR:
