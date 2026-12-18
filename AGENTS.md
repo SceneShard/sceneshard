@@ -41,6 +41,12 @@ Automated releases publish via GitHub Actions OIDC Trusted Publishing (`.github/
 
 ## Verification Before Pushing
 
+On a fresh Linux or macOS environment without `Godot 4.8-stable` installed (or automatically via `.agents/environment.json` in cloud workspaces), bootstrap headless Godot and Web export templates with:
+
+```bash
+./scripts/setup-godot.sh --verify
+```
+
 Run the full local verification pipeline before opening or updating a PR:
 
 ```bash
