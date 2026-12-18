@@ -8,6 +8,12 @@ This document captures repository-wide conventions for contributors and coding a
 - Do not include private issue-tracker URLs or internal-only workspace references in public commits, PR titles, or PR descriptions.
 - Use each contributor's own Git author identity (never hardcode a maintainer's name or email in repository scripts or instructions).
 
+## Public Scope & Client-Boundary Hygiene
+
+- Keep all code, schemas, types, docstrings, comments, test fixtures, and documentation in this repository strictly scoped to local developer tooling (`packages/cli`), the Godot 4 client plugin (`packages/godot-addon`), and client-observable wire and local test-tape contracts (`packages/protocol`).
+- Do not add speculative or unimplemented protocol fields, server-internal storage or orchestration schemas, or backend infrastructure details to public packages, JSDocs, or sample fixtures.
+- When your session has access to external issue trackers, design notes, or other repositories, treat internal architecture and unshipped roadmap details as confidential context: translate requirements into minimal, self-contained client/CLI interfaces without echoing internal terminology, service names, or server-side implementation details.
+
 ## Licensing & Packaging Hygiene
 
 - All code in `SceneShard/sceneshard` is dual-licensed `MIT OR Apache-2.0` (at the user's option).
