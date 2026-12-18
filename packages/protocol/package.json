@@ -1,0 +1,51 @@
+{
+  "name": "@sceneshard/protocol",
+  "version": "0.0.1",
+  "description": "Open Pre-1.0 client wire framing, EnvClosure, and .repro.jsonl replay/input-tape schemas for SceneShard and Godot 4",
+  "license": "MIT OR Apache-2.0",
+  "author": "Andrew Parker",
+  "homepage": "https://sceneshard.dev",
+  "bugs": {
+    "url": "https://github.com/SceneShard/sceneshard/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SceneShard/sceneshard.git",
+    "directory": "packages/protocol"
+  },
+  "keywords": [
+    "sceneshard",
+    "godot",
+    "godot4",
+    "multiplayer",
+    "protocol",
+    "replay",
+    "gamedev",
+    "wasm"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

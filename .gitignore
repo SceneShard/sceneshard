@@ -18,6 +18,7 @@ coverage/
 
 # Godot caches & local exports
 .godot/
+packages/godot-addon/build/
 
 # OS & editor files
 .DS_Store

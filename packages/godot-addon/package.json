@@ -1,0 +1,19 @@
+{
+  "name": "@sceneshard/godot-addon",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Open-source SceneShard Godot 4 client plugin (addons/sceneshard/) and headless Godot 4.8-stable smoke project",
+  "license": "MIT OR Apache-2.0",
+  "author": "Andrew Parker",
+  "homepage": "https://sceneshard.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SceneShard/sceneshard.git",
+    "directory": "packages/godot-addon"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

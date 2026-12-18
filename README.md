@@ -5,13 +5,15 @@
 
 **Edge hosting, streamed assets, and serverless multiplayer for Godot.**
 
-SceneShard is an open-source toolchain and edge runtime for shipping Godot 4 Web games cleanly—from zero-config local cross-origin isolated previews today to edge asset streaming, serverless multiplayer, and live playtesting on Cloudflare.
+SceneShard provides open-source local tooling and a Godot 4 client SDK (`MIT OR Apache-2.0`)—from zero-config local cross-origin isolated Web previews and standard-export portability locally to managed edge asset streaming, PR previews, and serverless multiplayer on SceneShard Cloud.
 
 ## Packages
 
-| Package                        | Description                                                                                                      | Changelog                                     |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| [`sceneshard`](./packages/cli) | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports | [`CHANGELOG.md`](./packages/cli/CHANGELOG.md) |
+| Package                                        | Description                                                                                                              | Changelog                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| [`sceneshard`](./packages/cli)                 | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports         | [`CHANGELOG.md`](./packages/cli/CHANGELOG.md)      |
+| [`@sceneshard/protocol`](./packages/protocol)  | Open `Pre-1.0` client wire framing, `EnvClosure` schemas, and `.repro.jsonl` replay / input-tape codecs                  | [`CHANGELOG.md`](./packages/protocol/CHANGELOG.md) |
+| [`addons/sceneshard/`](./packages/godot-addon) | Open-source Godot 4 client plugin (`ShardContext`, `ShardClient`, `ShardSynchronizer`, `ShardReplayPlayer`, test runner) | —                                                  |
 
 ## Quick Start (`sceneshard` CLI)
 

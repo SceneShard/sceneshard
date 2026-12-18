@@ -1,0 +1,13 @@
+# Golden cross-runtime .repro.jsonl fixture validated by both @sceneshard/protocol and addons/sceneshard/
+{"recordType":"header","schemaVersion":1,"replayId":"rep_smoke_001","wireVersion":"0.1.0-pre.1","envClosure":{"schemaVersion":1,"buildSha":"a1b2c3d4","rulesVersion":"1.0.0","seed":"0x42cafe","epochMs":1797552000000,"flags":{"rules.sudden_death_turn":{"value":20,"variant":"baseline"},"ai.bot_level":{"value":2}},"claims":["founder_pack"],"matchConfig":{"mode":"ranked"},"participants":[{"seat":0,"claims":["founder_pack"],"simProps":{"rankTier":"gold"}},{"seat":1,"simProps":{"rankTier":"silver"}}]}}
+{"recordType":"iframe","seq":1,"tick":0,"turn":0,"replicatedWorld":{"board":[0,0,0,0,0,0,0,0,0],"activeSeat":0,"score":{"p0":0,"p1":0}}}
+{"recordType":"input","seq":2,"tick":1,"seat":0,"action":"place_mark","data":{"cell":4}}
+{"recordType":"pframe","seq":3,"tick":1,"baseTick":0,"turn":1,"delta":{"board":[0,0,0,0,1,0,0,0,0],"activeSeat":1,"score":{"p0":10}},"commands":[{"seat":0,"action":"place_mark","data":{"cell":4}}],"events":[{"event":"MarkPlaced","data":{"seat":0,"cell":4}}]}
+{"recordType":"env_patch","seq":4,"tick":2,"patch":{"rules.sudden_death_turn":15}}
+{"recordType":"pframe","seq":5,"tick":2,"baseTick":1,"turn":2,"delta":{"board":[2,0,0,0,1,0,0,0,0],"activeSeat":0,"score":{"p1":10}},"commands":[{"seat":1,"action":"place_mark","data":{"cell":0}}],"events":[{"event":"MarkPlaced","data":{"seat":1,"cell":0}}]}
+{"recordType":"assert","seq":6,"tick":2,"target":"state","path":"activeSeat","equals":0}
+{"recordType":"assert","seq":7,"tick":2,"target":"state","path":"board.0","equals":2}
+{"recordType":"assert","seq":8,"tick":2,"target":"state","path":"board.4","equals":1}
+{"recordType":"assert","seq":9,"tick":2,"target":"state","path":"score.p0","equals":10}
+{"recordType":"assert","seq":10,"tick":2,"target":"state","path":"score.p1","equals":10}
+{"recordType":"assert","seq":11,"tick":2,"target":"telemetry","path":"count","equals":2}

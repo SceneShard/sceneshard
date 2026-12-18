@@ -67,6 +67,7 @@ jobs:
             const required = [
               "package.json",
               "README.md",
+              "CHANGELOG.md",
               "LICENSE-MIT",
               "LICENSE-APACHE",
               "dist/cli.js",
@@ -89,3 +90,194 @@ jobs:
             console.log(`Verified ${pack.filename} (${pack.entryCount} files, ${pack.size} bytes)`);
           '
           rm -f pack.json
+
+      - name: Verify @sceneshard/protocol npm tarball contents & OIDC metadata
+        working-directory: packages/protocol
+        run: |
+          EVENT_NAME=workflow_dispatch INPUT_PACKAGE=@sceneshard/protocol node ../../scripts/resolve-release-target.mjs
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const fs = require("node:fs");
+            const raw = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+            const pack = Array.isArray(raw) ? raw[0] : (raw.files ? raw : Object.values(raw)[0]);
+            if (!pack || !Array.isArray(pack.files)) {
+              throw new Error("Unexpected npm pack --json output structure");
+            }
+            const byPath = new Map(pack.files.map((f) => [f.path, f]));
+            const required = [
+              "package.json",
+              "README.md",
+              "CHANGELOG.md",
+              "LICENSE-MIT",
+              "LICENSE-APACHE",
+              "dist/index.js",
+              "dist/index.d.ts",
+            ];
+            for (const file of required) {
+              if (!byPath.has(file)) {
+                throw new Error(`Missing required tarball file: ${file}`);
+              }
+            }
+            console.log(`Verified ${pack.filename} (${pack.entryCount} files, ${pack.size} bytes)`);
+          '
+          rm -f pack.json
+
+  godot-web-smoke:
+    name: Headless Godot 4.8-stable Addon & Web Export (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    env:
+      GODOT_RELEASE_TAG: "4.8-stable"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies & build packages
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Cache Godot 4.8-stable Linux binary & Web export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sceneshard-ci/godot-4.8-stable
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_RELEASE_TAG }}-linux-x86_64-web-v1
+
+      - name: Install Godot 4.8-stable & Web export templates
+        run: |
+          set -euo pipefail
+          BIN_DIR="$HOME/.cache/sceneshard-ci/godot-4.8-stable"
+          TEMPLATES_ROOT="$HOME/.local/share/godot/export_templates"
+          mkdir -p "$BIN_DIR" "$TEMPLATES_ROOT"
+
+          if [ ! -x "$BIN_DIR/godot" ]; then
+            echo "Downloading Godot_${GODOT_RELEASE_TAG}_linux.x86_64..."
+            BIN_URL="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip"
+            FALLBACK_BIN_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip"
+            curl -fL --retry 3 -o /tmp/godot-linux.zip "$BIN_URL" || curl -fL --retry 3 -o /tmp/godot-linux.zip "$FALLBACK_BIN_URL"
+            unzip -q -o /tmp/godot-linux.zip -d "$BIN_DIR"
+            mv "$BIN_DIR/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64" "$BIN_DIR/godot"
+            chmod +x "$BIN_DIR/godot"
+            ln -sf "$BIN_DIR/godot" "$BIN_DIR/godot4"
+            rm -f /tmp/godot-linux.zip
+          fi
+
+          if [ ! -f "$TEMPLATES_ROOT/4.8.stable/web_nothreads_release.zip" ]; then
+            echo "Downloading Godot_${GODOT_RELEASE_TAG}_export_templates.tpz..."
+            TPZ_URL="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz"
+            FALLBACK_TPZ_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz"
+            curl -fL --retry 3 -o /tmp/godot-templates.tpz "$TPZ_URL" || curl -fL --retry 3 -o /tmp/godot-templates.tpz "$FALLBACK_TPZ_URL"
+            unzip -q -o -j /tmp/godot-templates.tpz "templates/version.txt" -d /tmp/godot-tpl-ver
+            TPL_VERSION="$(tr -d '\r\n' < /tmp/godot-tpl-ver/version.txt)"
+            TARGET_TPL_DIR="$TEMPLATES_ROOT/$TPL_VERSION"
+            mkdir -p "$TARGET_TPL_DIR"
+            unzip -q -o -j /tmp/godot-templates.tpz \
+              "templates/version.txt" \
+              "templates/web_nothreads_release.zip" \
+              "templates/web_nothreads_debug.zip" \
+              "templates/web_release.zip" \
+              "templates/web_debug.zip" \
+              -d "$TARGET_TPL_DIR"
+            rm -rf /tmp/godot-templates.tpz /tmp/godot-tpl-ver
+          fi
+
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Verify headless Godot 4.8-stable binary
+        run: |
+          set -euo pipefail
+          GODOT_VER="$(godot --headless --version)"
+          echo "Detected Godot: $GODOT_VER"
+          case "$GODOT_VER" in
+            4.8.stable.*) ;;
+            *)
+              echo "::error::Expected Godot 4.8.stable.*, got $GODOT_VER"
+              exit 1
+              ;;
+          esac
+
+      - name: Run headless Godot 4.8-stable addon verification suite
+        run: |
+          set -euo pipefail
+          godot --headless --import --path packages/godot-addon
+          VERIFY_OUT="$(godot --headless --path packages/godot-addon --script res://tests/verify_addon.gd 2>&1)"
+          echo "$VERIFY_OUT"
+          if echo "$VERIFY_OUT" | grep -qE "SCRIPT ERROR:|Parse Error:"; then
+            echo "::error::GDScript error detected during headless addon verification"
+            exit 1
+          fi
+          if ! echo "$VERIFY_OUT" | grep -qF "SceneShard addon verification passed (wire 0.1.0-pre.1)."; then
+            echo "::error::Missing SceneShard addon verification pass sentinel"
+            exit 1
+          fi
+
+      - name: Export minimal Godot 4.8-stable smoke scene to Web headlessly
+        run: |
+          set -euo pipefail
+          mkdir -p packages/godot-addon/build/web
+          EXPORT_OUT="$(godot --headless --path packages/godot-addon --export-release "Web" build/web/index.html 2>&1)"
+          echo "$EXPORT_OUT"
+          if echo "$EXPORT_OUT" | grep -qE "SCRIPT ERROR:|Parse Error:|Cannot export project"; then
+            echo "::error::Headless Godot 4.8-stable Web export reported errors"
+            exit 1
+          fi
+
+      - name: Verify exported Web bundle (\0asm + GDPC) & local COOP/COEP preview server
+        run: |
+          set -euo pipefail
+          node packages/cli/dist/cli.js doctor --dir packages/godot-addon
+          node --input-type=module -e '
+            import { readFileSync, statSync } from "node:fs";
+            import { resolve } from "node:path";
+            import { startPreviewServer } from "./packages/cli/dist/index.js";
+
+            const webDir = resolve("packages/godot-addon/build/web");
+            for (const file of ["index.html", "index.js", "index.wasm", "index.pck"]) {
+              const size = statSync(resolve(webDir, file)).size;
+              if (size <= 0) {
+                throw new Error(`Exported artifact ${file} is empty`);
+              }
+            }
+
+            const wasmHead = readFileSync(resolve(webDir, "index.wasm")).subarray(0, 4);
+            if (!wasmHead.equals(Buffer.from([0x00, 0x61, 0x73, 0x6d]))) {
+              throw new Error(`Invalid WebAssembly magic header in index.wasm: ${wasmHead.toString("hex")}`);
+            }
+
+            const pckHead = readFileSync(resolve(webDir, "index.pck")).subarray(0, 4).toString("ascii");
+            if (pckHead !== "GDPC") {
+              throw new Error(`Invalid Godot pack magic header in index.pck: ${JSON.stringify(pckHead)}`);
+            }
+
+            const preview = await startPreviewServer({ rootDir: webDir, host: "127.0.0.1", port: 0, coopCoep: true });
+            try {
+              const htmlRes = await fetch(`${preview.url}/`);
+              if (htmlRes.status !== 200) {
+                throw new Error(`Expected 200 for /, got ${htmlRes.status}`);
+              }
+              if (htmlRes.headers.get("cross-origin-opener-policy") !== "same-origin") {
+                throw new Error("Missing Cross-Origin-Opener-Policy: same-origin");
+              }
+              if (htmlRes.headers.get("cross-origin-embedder-policy") !== "require-corp") {
+                throw new Error("Missing Cross-Origin-Embedder-Policy: require-corp");
+              }
+              const wasmRes = await fetch(`${preview.url}/index.wasm`);
+              if (wasmRes.status !== 200 || wasmRes.headers.get("content-type") !== "application/wasm") {
+                throw new Error(`Unexpected index.wasm response: ${wasmRes.status} (${wasmRes.headers.get("content-type")})`);
+              }
+              console.log("Verified exported Godot 4.8-stable Web bundle and COOP/COEP preview server.");
+            } finally {
+              await preview.close();
+            }
+          '
