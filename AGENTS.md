@@ -43,4 +43,5 @@ pnpm typecheck
 pnpm build
 pnpm test
 pnpm pack:cli
+pnpm pack:protocol
 ```
