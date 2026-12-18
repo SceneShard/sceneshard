@@ -156,43 +156,8 @@ jobs:
 
       - name: Install Godot 4.8-stable & Web export templates
         run: |
-          set -euo pipefail
-          BIN_DIR="$HOME/.cache/sceneshard-ci/godot-4.8-stable"
-          TEMPLATES_ROOT="$HOME/.local/share/godot/export_templates"
-          mkdir -p "$BIN_DIR" "$TEMPLATES_ROOT"
-
-          if [ ! -x "$BIN_DIR/godot" ]; then
-            echo "Downloading Godot_${GODOT_RELEASE_TAG}_linux.x86_64..."
-            BIN_URL="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip"
-            FALLBACK_BIN_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip"
-            curl -fL --retry 3 -o /tmp/godot-linux.zip "$BIN_URL" || curl -fL --retry 3 -o /tmp/godot-linux.zip "$FALLBACK_BIN_URL"
-            unzip -q -o /tmp/godot-linux.zip -d "$BIN_DIR"
-            mv "$BIN_DIR/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64" "$BIN_DIR/godot"
-            chmod +x "$BIN_DIR/godot"
-            ln -sf "$BIN_DIR/godot" "$BIN_DIR/godot4"
-            rm -f /tmp/godot-linux.zip
-          fi
-
-          if [ ! -f "$TEMPLATES_ROOT/4.8.stable/web_nothreads_release.zip" ]; then
-            echo "Downloading Godot_${GODOT_RELEASE_TAG}_export_templates.tpz..."
-            TPZ_URL="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz"
-            FALLBACK_TPZ_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz"
-            curl -fL --retry 3 -o /tmp/godot-templates.tpz "$TPZ_URL" || curl -fL --retry 3 -o /tmp/godot-templates.tpz "$FALLBACK_TPZ_URL"
-            unzip -q -o -j /tmp/godot-templates.tpz "templates/version.txt" -d /tmp/godot-tpl-ver
-            TPL_VERSION="$(tr -d '\r\n' < /tmp/godot-tpl-ver/version.txt)"
-            TARGET_TPL_DIR="$TEMPLATES_ROOT/$TPL_VERSION"
-            mkdir -p "$TARGET_TPL_DIR"
-            unzip -q -o -j /tmp/godot-templates.tpz \
-              "templates/version.txt" \
-              "templates/web_nothreads_release.zip" \
-              "templates/web_nothreads_debug.zip" \
-              "templates/web_release.zip" \
-              "templates/web_debug.zip" \
-              -d "$TARGET_TPL_DIR"
-            rm -rf /tmp/godot-templates.tpz /tmp/godot-tpl-ver
-          fi
-
-          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          bash -n scripts/setup-godot.sh
+          GODOT_BIN_DIR="$HOME/.cache/sceneshard-ci/godot-4.8-stable" ./scripts/setup-godot.sh --verify
 
       - name: Verify headless Godot 4.8-stable binary
         run: |
