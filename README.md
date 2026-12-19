@@ -9,11 +9,11 @@ SceneShard provides open-source local tooling and a Godot 4 client SDK (`MIT OR 
 
 ## Packages
 
-| Package                                        | Description                                                                                                              | Changelog                                          |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| [`sceneshard`](./packages/cli)                 | Standalone CLI (`init`, `doctor`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports         | [`CHANGELOG.md`](./packages/cli/CHANGELOG.md)      |
-| [`@sceneshard/protocol`](./packages/protocol)  | Open `Pre-1.0` client wire framing, `EnvClosure` schemas, and `.repro.jsonl` replay / input-tape codecs                  | [`CHANGELOG.md`](./packages/protocol/CHANGELOG.md) |
-| [`addons/sceneshard/`](./packages/godot-addon) | Open-source Godot 4 client plugin (`ShardContext`, `ShardClient`, `ShardSynchronizer`, `ShardReplayPlayer`, test runner) | —                                                  |
+| Package                                        | Description                                                                                                                           | Changelog                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| [`sceneshard`](./packages/cli)                 | Standalone CLI (`init`, `doctor`, `templates install`, local COOP/COEP `preview` server) & `defineConfig` SDK for Godot 4 Web exports | [`CHANGELOG.md`](./packages/cli/CHANGELOG.md)      |
+| [`@sceneshard/protocol`](./packages/protocol)  | Open `Pre-1.0` client wire framing, `EnvClosure` schemas, and `.repro.jsonl` replay / input-tape codecs                               | [`CHANGELOG.md`](./packages/protocol/CHANGELOG.md) |
+| [`addons/sceneshard/`](./packages/godot-addon) | Open-source Godot 4 client plugin (`ShardContext`, `ShardClient`, `ShardSynchronizer`, `ShardReplayPlayer`, test runner)              | —                                                  |
 
 ## Quick Start (`sceneshard` CLI)
 
@@ -23,10 +23,13 @@ Require **Node.js >= 22.15.0**.
 # 1. Detect project.godot & export_presets.cfg and scaffold sceneshard.config.ts
 npx sceneshard init
 
-# 2. Check Godot 4 Web export configuration & local toolchain
+# 2. Install Web-only Godot 4 export templates (~19 MiB via HTTP Range instead of ~1.35 GB .tpz)
+npx sceneshard templates install
+
+# 3. Check Godot 4 Web export configuration & local toolchain
 npx sceneshard doctor
 
-# 3. Preview an exported Godot 4 Web build locally with COOP/COEP headers
+# 4. Preview an exported Godot 4 Web build locally with COOP/COEP headers
 npx sceneshard preview
 ```
 

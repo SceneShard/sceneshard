@@ -59,6 +59,16 @@ sceneshard preview ./build/web --port 8080 --host 127.0.0.1 --open
 sceneshard preview ./build/web --no-coop-coep
 ```
 
+### `sceneshard templates install`
+
+Downloads and CRC32-verifies Web-only Godot 4 export templates via HTTP `Range` ZIP Central Directory extraction—fetching ~19 MiB (`nothreads`) or ~39 MiB (`threads`) instead of the ~1.35 GB monolithic `.tpz` archive, with automatic streaming SHA-512-verified full-archive fallback when `Range` requests are unsupported.
+
+```bash
+sceneshard templates install
+sceneshard templates install --version 4.8-stable --variant threads
+sceneshard templates install --version 4.8-stable --variant all --dest ./templates/4.8.stable
+```
+
 ## Config SDK (`defineConfig`)
 
 ```ts

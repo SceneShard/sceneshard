@@ -432,7 +432,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       message:
         "No Godot Web export templates (web_*_release.zip) detected in standard template directories.",
       remediation:
-        "Install export templates in Godot Editor (Editor -> Manage Export Templates -> Download and Install) or set `SCENESHARD_GODOT_TEMPLATES_DIR`.",
+        "Run `sceneshard templates install` to fetch Web-only export templates via HTTP Range, install via Godot Editor (Editor -> Manage Export Templates), or set `SCENESHARD_GODOT_TEMPLATES_DIR`.",
     });
   }
 
