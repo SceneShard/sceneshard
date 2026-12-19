@@ -5,6 +5,12 @@ import { parseArgs } from "node:util";
 import { formatDoctorReport, runDoctor } from "./commands/doctor.js";
 import { formatInitReport, runInit } from "./commands/init.js";
 import { startPreviewCommand } from "./commands/preview.js";
+import {
+  DEFAULT_GODOT_TEMPLATE_VERSION,
+  formatTemplatesInstallReport,
+  installGodotWebTemplates,
+  parseWebTemplateVariant,
+} from "./commands/templates.js";
 import { getCliVersion } from "./version.js";
 
 const ROOT_HELP = `sceneshard v${getCliVersion()} — Edge hosting, streamed assets, and serverless multiplayer for Godot.
@@ -16,6 +22,7 @@ Commands:
   init               Detect project.godot & export_presets.cfg and scaffold sceneshard.config.ts
   doctor             Validate project.godot, sceneshard.config.ts, Web export presets & toolchain
   preview [dir]      Start a local COOP/COEP HTTP preview server for exported Godot 4 Web builds
+  templates install  Install Web-only Godot 4 export templates via HTTP Range extraction
 
 Global options:
   -h, --help         Show help
@@ -59,6 +66,28 @@ Options:
   --no-coop-coep         Disable Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers
   --coop-coep            Explicitly enable COOP/COEP headers (overrides config)
   --open                 Open the preview URL in the default browser
+  -h, --help             Show this help`;
+
+const TEMPLATES_HELP = `Usage: sceneshard templates <subcommand> [options]
+
+Subcommands:
+  install                Download and verify Web-only Godot 4 export templates via HTTP Range
+
+Run \`sceneshard templates install --help\` for installer options.`;
+
+const TEMPLATES_INSTALL_HELP = `Usage: sceneshard templates install [options]
+
+Download and CRC32-verify Web-only Godot 4 export templates via HTTP Range extraction
+(fetching ~19 MiB instead of the ~1.35 GB monolithic .tpz archive).
+
+Options:
+  --version <tag>        Godot release tag (default: ${DEFAULT_GODOT_TEMPLATE_VERSION})
+  --variant <variant>    nothreads | threads | dlink | all (default: nothreads)
+  --dest <dir>           Override destination export_templates/<version> directory
+  --url <url>            Override .tpz archive download URL
+  --sha512 <hex>         Expected SHA-512 of full .tpz for non-Range fallback (pinned for 4.8-stable)
+  --force                Re-download and overwrite existing files even if CRC32 matches
+  --json                 Output machine-readable JSON result
   -h, --help             Show this help`;
 
 function parsePortOption(raw: string): number {
@@ -214,6 +243,62 @@ export async function runCli(argv: string[]): Promise<number> {
         process.on("SIGINT", shutdown);
         process.on("SIGTERM", shutdown);
       });
+
+      return 0;
+    }
+
+    case "templates": {
+      const subcommand = subArgs[0];
+      if (!subcommand || subcommand === "-h" || subcommand === "--help" || subcommand === "help") {
+        console.log(TEMPLATES_HELP);
+        return 0;
+      }
+
+      if (subcommand !== "install") {
+        console.error(`Unknown templates subcommand: "${subcommand}"\n`);
+        console.error(TEMPLATES_HELP);
+        return 1;
+      }
+
+      const parsed = parseArgs({
+        args: subArgs.slice(1),
+        strict: true,
+        allowPositionals: false,
+        options: {
+          version: { type: "string" },
+          variant: { type: "string" },
+          dest: { type: "string" },
+          url: { type: "string" },
+          sha512: { type: "string" },
+          force: { type: "boolean", default: false },
+          json: { type: "boolean", default: false },
+          help: { type: "boolean", short: "h", default: false },
+        },
+      });
+
+      if (parsed.values.help) {
+        console.log(TEMPLATES_INSTALL_HELP);
+        return 0;
+      }
+
+      const variant = parsed.values.variant
+        ? parseWebTemplateVariant(parsed.values.variant)
+        : undefined;
+
+      const result = await installGodotWebTemplates({
+        ...(parsed.values.version ? { version: parsed.values.version } : {}),
+        ...(variant ? { variant } : {}),
+        ...(parsed.values.dest ? { destDir: parsed.values.dest } : {}),
+        ...(parsed.values.url ? { url: parsed.values.url } : {}),
+        ...(parsed.values.sha512 ? { sha512: parsed.values.sha512 } : {}),
+        force: parsed.values.force,
+      });
+
+      if (parsed.values.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(formatTemplatesInstallReport(result));
+      }
 
       return 0;
     }

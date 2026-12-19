@@ -88,6 +88,7 @@ describe("npm packaging hygiene & CLI command surface", () => {
       expect(helpText).toContain("init");
       expect(helpText).toContain("doctor");
       expect(helpText).toContain("preview");
+      expect(helpText).toContain("templates install");
     } finally {
       logSpy.mockRestore();
     }

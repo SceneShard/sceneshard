@@ -21,6 +21,24 @@ export {
   startPreviewCommand,
 } from "./commands/preview.js";
 export {
+  DEFAULT_GODOT_TEMPLATE_VERSION,
+  formatTemplatesInstallReport,
+  type InstallWebTemplatesOptions,
+  type InstallWebTemplatesResult,
+  installGodotWebTemplates,
+  normalizeGodotReleaseTag,
+  normalizeGodotTemplateVersion,
+  PINNED_GODOT_TPZ_SHA512,
+  parseWebTemplateVariant,
+  RangeNotSupportedError,
+  type ResolveTemplatesDestOptions,
+  resolveGodotWebTemplatesDest,
+  resolveVariantTemplateEntries,
+  TemplateIntegrityError,
+  WEB_TEMPLATE_VARIANTS,
+  type WebTemplateVariant,
+} from "./commands/templates.js";
+export {
   DEFAULT_CONFIG_FILES,
   findConfigFile,
   type LoadedConfigResult,

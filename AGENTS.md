@@ -39,9 +39,9 @@ Automated releases publish via GitHub Actions OIDC Trusted Publishing (`.github/
   4. Attach **GitHub Actions OIDC Trusted Publishing** at `https://www.npmjs.com/package/@sceneshard/<slug>/access` (Owner: `SceneShard`, Repository: `sceneshard`, Workflow: `release.yml`, Environment: `npm-publish`) and disallow static token publishing.
   5. Run `npm logout` locally; publish all subsequent versions via `<slug>-v<version>` GitHub Releases.
 
-## Verification Before Pushing
+## Environment Bootstrap & Verification Before Pushing
 
-On a fresh Linux or macOS environment without `Godot 4.8-stable` installed (or automatically via `.agents/environment.json` in cloud workspaces), bootstrap headless Godot and Web export templates with:
+Cloud workspaces automatically run `.agents/environment.json` (`pnpm install --frozen-lockfile && pnpm build`) on boot. Headless `Godot 4.8-stable` and Web-only export templates (`sceneshard templates install` via HTTP `Range`) are installed on demand when working on Godot addon or Web export tasks (see `.agents/skills/env-setup/SKILL.md`):
 
 ```bash
 ./scripts/setup-godot.sh --verify
