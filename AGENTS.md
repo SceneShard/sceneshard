@@ -27,17 +27,17 @@ This document captures repository-wide conventions for contributors and coding a
 
 ## npm OIDC Trusted Publishing & Scoped `@sceneshard/*` Onboarding
 
-Automated releases publish via GitHub Actions OIDC Trusted Publishing (`.github/workflows/release.yml`, Node 24 / `npm >= 11.5.1`, `npm-publish` GitHub Environment) with cryptographic provenance and zero stored `NPM_TOKEN` secrets:
+Automated releases stage packages via GitHub Actions OIDC Trusted Publishing (`.github/workflows/release.yml`, Node 24 / `npm >= 11.15.0`, `npm-publish` GitHub Environment with Required Reviewer approval + `npm stage publish --provenance --access public`) with cryptographic provenance, zero stored `NPM_TOKEN` secrets, and explicit maintainer passkey 2FA approval on npm (`npm stage approve` or `npmjs.com` **Staged Packages**). `workflow_dispatch` runs with `dry_run: true` execute solely in the non-environment `preflight` job (`npm pack --dry-run`) without requesting an `npm-publish` OIDC token or approval prompt:
 
-- **Release tag conventions (`release: [published]`):**
+- **Release tag conventions (`release: [published]`, tag creation restricted to Repository Admins):**
   - Unscoped `sceneshard` CLI (`packages/cli`): tag `v<version>` (e.g. `v0.0.3`).
   - Public scoped `@sceneshard/<slug>` packages (`packages/<slug>`, e.g. `packages/protocol` -> `@sceneshard/protocol`): tag `<slug>-v<version>` (e.g. `protocol-v0.0.1`).
 - **New public `@sceneshard/<slug>` package bootstrap (one-time per new package):**
   1. Ship real initial package functionality (no empty placeholder packages) with dual-license & provenance metadata verified by `node scripts/resolve-release-target.mjs`.
   2. Run a one-time manual passkey-authenticated initial publish (`npm login`, then `cd packages/<slug> && npm publish --access public` — omit `--provenance` locally, since Sigstore provenance requires CI OIDC).
   3. Grant `@sceneshard:developers` `read-write` access (`npm access grant read-write sceneshard:developers @sceneshard/<slug>`).
-  4. Attach **GitHub Actions OIDC Trusted Publishing** at `https://www.npmjs.com/package/@sceneshard/<slug>/access` (Owner: `SceneShard`, Repository: `sceneshard`, Workflow: `release.yml`, Environment: `npm-publish`) and disallow static token publishing.
-  5. Run `npm logout` locally; publish all subsequent versions via `<slug>-v<version>` GitHub Releases.
+  4. Attach **GitHub Actions OIDC Trusted Publishing** at `https://www.npmjs.com/package/@sceneshard/<slug>/access` (Owner: `SceneShard`, Repository: `sceneshard`, Workflow: `release.yml`, Environment: `npm-publish`, Allowed actions: **`npm stage publish` only** — leave `npm publish` and `npm dist-tag` unchecked) and disallow static token publishing.
+  5. Run `npm logout` locally; publish all subsequent versions via `<slug>-v<version>` GitHub Releases (approving the `npm-publish` environment run on GitHub and approving the staged tarball via passkey 2FA on `npmjs.com` or `npm stage approve <stage-id>`).
 
 ## Environment Bootstrap & Verification Before Pushing
 
