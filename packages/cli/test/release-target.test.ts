@@ -227,4 +227,29 @@ describe("multi-package npm OIDC release target resolver", () => {
       }),
     ).toThrow(/differs from root "LICENSE-MIT"/);
   });
+
+  it("keeps release.yml preflight isolated from npm-publish and uses npm stage publish", () => {
+    const workflow = readFileSync(resolve(repoRoot, ".github/workflows/release.yml"), "utf8");
+    const [preflightBlock, stageBlock] = workflow.split(/\n {2}stage:\n/);
+
+    expect(preflightBlock).toBeDefined();
+    expect(stageBlock).toBeDefined();
+
+    // Preflight dry-run job must never request npm-publish environment or OIDC id-token: write
+    expect(preflightBlock).toContain("  preflight:\n");
+    expect(preflightBlock).not.toContain("environment: npm-publish");
+    expect(preflightBlock).not.toContain("id-token: write");
+    expect(preflightBlock).toContain("run: npm pack --dry-run");
+
+    // Stage job must require preflight, skip dry_run == true, bind npm-publish, and run npm stage publish
+    expect(stageBlock).toContain("needs: preflight");
+    expect(stageBlock).toContain(
+      "if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)",
+    );
+    expect(stageBlock).toContain("environment: npm-publish");
+    expect(stageBlock).toContain("id-token: write");
+    expect(stageBlock).toContain("min >= 15");
+    expect(stageBlock).toContain("run: npm stage publish --provenance --access public");
+    expect(workflow).not.toMatch(/run:\s*npm publish\b/);
+  });
 });

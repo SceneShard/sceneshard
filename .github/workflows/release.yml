@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: "Workspace package to pack or publish (e.g. packages/cli or @sceneshard/protocol)"
+        description: "Workspace package to pack or stage (e.g. packages/cli or @sceneshard/protocol)"
         required: false
         type: string
         default: "packages/cli"
       dry_run:
-        description: "Run build, tests, and npm pack --dry-run without publishing to npm"
+        description: "Run build, tests, and npm pack --dry-run without staging to npm"
         required: false
         type: boolean
         default: true
@@ -20,13 +20,15 @@ on:
 permissions: {}
 
 jobs:
-  publish:
-    name: Publish package via npm OIDC Trusted Publishing
+  preflight:
+    name: Validate package & dry-run tarball
     runs-on: ubuntu-latest
-    environment: npm-publish
     permissions:
-      id-token: write
       contents: read
+    outputs:
+      package_dir: ${{ steps.target.outputs.package_dir }}
+      package_name: ${{ steps.target.outputs.package_name }}
+      package_version: ${{ steps.target.outputs.package_version }}
 
     steps:
       - name: Checkout repository
@@ -35,26 +37,11 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js 24 (npm >= 11.5.1 for OIDC Trusted Publishing)
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          # Omit registry-url so setup-node does not write an empty _authToken .npmrc
-          # (npm defaults to registry.npmjs.org and exchanges the GitHub OIDC JWT directly).
           cache: pnpm
-
-      - name: Verify npm >= 11.5.1 for OIDC Trusted Publishing
-        run: |
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const ver = execFileSync("npm", ["-v"], { encoding: "utf8" }).trim();
-            const [maj, min, patch] = ver.split(".").map(Number);
-            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && patch >= 1)));
-            console.log(`Detected npm ${ver}`);
-            if (!ok) {
-              process.exit(1);
-            }
-          ' || npm install -g npm@latest
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -74,12 +61,67 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_PACKAGE: ${{ inputs.package }}
 
-      - name: Dry-run pack (workflow_dispatch dry_run)
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+      - name: Dry-run pack target tarball
         working-directory: ${{ steps.target.outputs.package_dir }}
         run: npm pack --dry-run
 
-      - name: Publish ${{ steps.target.outputs.package_name }} to npm with OIDC provenance
-        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+  stage:
+    name: Stage package via npm OIDC Trusted Publishing
+    needs: preflight
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24 (npm >= 11.15.0 for OIDC Staged Publishing)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # Omit registry-url so setup-node does not write an empty _authToken .npmrc
+          # (npm defaults to registry.npmjs.org and exchanges the GitHub OIDC JWT directly).
+          cache: pnpm
+
+      - name: Ensure npm >= 11.15.0 for OIDC Staged Publishing
+        run: |
+          check_npm() {
+            node -e '
+              const { execFileSync } = require("node:child_process");
+              const ver = execFileSync("npm", ["-v"], { encoding: "utf8" }).trim();
+              const [maj, min] = ver.split(".").map(Number);
+              const ok = maj > 11 || (maj === 11 && min >= 15);
+              console.log(`Detected npm ${ver}`);
+              process.exit(ok ? 0 : 1);
+            '
+          }
+          check_npm || (npm install -g npm@latest && check_npm)
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run quality gates (Biome, typecheck, build, Vitest)
+        run: |
+          pnpm check
+          pnpm typecheck
+          pnpm build
+          pnpm test
+
+      - name: Resolve and validate target package & OIDC provenance metadata
+        id: target
+        run: node scripts/resolve-release-target.mjs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+
+      - name: Stage ${{ steps.target.outputs.package_name }} on npm with OIDC provenance
         working-directory: ${{ steps.target.outputs.package_dir }}
-        run: npm publish --provenance --access public
+        run: npm stage publish --provenance --access public
