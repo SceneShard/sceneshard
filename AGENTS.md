@@ -29,7 +29,7 @@ This document captures repository-wide conventions for contributors and coding a
 
 Automated releases stage packages via GitHub Actions OIDC Trusted Publishing (`.github/workflows/release.yml`, Node 24 / `npm >= 11.15.0`, `npm-publish` GitHub Environment with Required Reviewer approval + `npm stage publish --provenance --access public`) with cryptographic provenance, zero stored `NPM_TOKEN` secrets, and explicit maintainer passkey 2FA approval on npm (`npm stage approve` or `npmjs.com` **Staged Packages**). `workflow_dispatch` runs with `dry_run: true` execute solely in the non-environment `preflight` job (`npm pack --dry-run`) without requesting an `npm-publish` OIDC token or approval prompt:
 
-- **Release tag conventions (`release: [published]`, tag creation restricted to Repository Admins):**
+- **Release tag conventions (`release: [published]`, `v[0-9]*` and `*-v[0-9]*` tag creation restricted to Repository Admins):**
   - Unscoped `sceneshard` CLI (`packages/cli`): tag `v<version>` (e.g. `v0.0.3`).
   - Public scoped `@sceneshard/<slug>` packages (`packages/<slug>`, e.g. `packages/protocol` -> `@sceneshard/protocol`): tag `<slug>-v<version>` (e.g. `protocol-v0.0.1`).
 - **New public `@sceneshard/<slug>` package bootstrap (one-time per new package):**
