@@ -45,6 +45,9 @@ export {
   findConfigFile,
   type LoadedConfigResult,
   loadConfig,
+  type ResolvedProjectPaths,
+  type ResolveProjectPathsOptions,
+  resolveProjectAndConfigPaths,
 } from "./config/loader.js";
 export {
   type ConfigValidationIssue,
@@ -61,14 +64,26 @@ export {
   validateConfig,
 } from "./config/schema.js";
 export {
+  evaluateExportDirGitIgnore,
+  evaluateGitIgnore,
+  findGitWorktreeRoot,
+  type GitIgnoreEvaluation,
+  parseGitignoreRules,
+  toWorktreeRelativePosixPath,
+} from "./git/gitignore.js";
+export {
+  findUncoveredDevTestDirs,
   type GodotExportPreset,
   type GodotWebOptions,
+  isDirCoveredByExcludeFilters,
   type ParsedExportPresets,
+  parseExcludeFilters,
   parseExportPresets,
   readExportPresets,
   requiresCrossOriginIsolation,
   resolveExportDirFromPath,
   selectWebPreset,
+  WELL_KNOWN_DEV_TEST_DIRS,
 } from "./godot/export-presets.js";
 export {
   type GodotIniDocument,

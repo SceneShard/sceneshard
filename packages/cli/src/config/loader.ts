@@ -1,8 +1,79 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire, registerHooks, stripTypeScriptTypes } from "node:module";
-import { extname, isAbsolute, join, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type ConfigValidationResult, type SceneShardConfig, validateConfig } from "./schema.js";
+
+export interface ResolveProjectPathsOptions {
+  /** Explicit Godot project directory (`--dir <path>`). */
+  cwd?: string;
+  /** Optional explicit path to `sceneshard.config.ts` (`--config <path>`). */
+  configFile?: string;
+  /** Base working directory used to resolve CLI paths (defaults to `process.cwd()`). */
+  invocationCwd?: string;
+}
+
+export interface ResolvedProjectPaths {
+  /** Caller's invocation working directory. */
+  invocationCwd: string;
+  /**
+   * Effective Godot project root directory:
+   * - `resolve(invocationCwd, cwd)` when `cwd` (`--dir`) is explicitly provided
+   * - `dirname(resolvedConfigFile)` when `configFile` (`--config`) is provided without `cwd`
+   * - `invocationCwd` otherwise
+   */
+  projectDir: string;
+  /** Resolved absolute path to `configFile` when provided. */
+  resolvedConfigFile?: string;
+}
+
+/**
+ * Resolves the effective Godot project directory and config path, anchoring project resolution
+ * to `dirname(configPath)` when `--config` is passed without `--dir`.
+ */
+export function resolveProjectAndConfigPaths(
+  options: ResolveProjectPathsOptions = {},
+): ResolvedProjectPaths {
+  const invocationCwd = resolve(options.invocationCwd ?? process.cwd());
+
+  if (options.cwd !== undefined) {
+    const projectDir = isAbsolute(options.cwd)
+      ? resolve(options.cwd)
+      : resolve(invocationCwd, options.cwd);
+
+    if (options.configFile === undefined) {
+      return { invocationCwd, projectDir };
+    }
+
+    let resolvedConfigFile: string;
+    if (isAbsolute(options.configFile)) {
+      resolvedConfigFile = resolve(options.configFile);
+    } else {
+      const fromProjectDir = resolve(projectDir, options.configFile);
+      const fromInvocation = resolve(invocationCwd, options.configFile);
+      resolvedConfigFile =
+        !existsSync(fromProjectDir) && existsSync(fromInvocation) ? fromInvocation : fromProjectDir;
+    }
+
+    return { invocationCwd, projectDir, resolvedConfigFile };
+  }
+
+  if (options.configFile !== undefined) {
+    const resolvedConfigFile = isAbsolute(options.configFile)
+      ? resolve(options.configFile)
+      : resolve(invocationCwd, options.configFile);
+    return {
+      invocationCwd,
+      projectDir: dirname(resolvedConfigFile),
+      resolvedConfigFile,
+    };
+  }
+
+  return {
+    invocationCwd,
+    projectDir: invocationCwd,
+  };
+}
 
 export const DEFAULT_CONFIG_FILES = [
   "sceneshard.config.ts",

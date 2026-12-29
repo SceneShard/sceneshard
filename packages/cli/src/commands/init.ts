@@ -1,6 +1,11 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { type SceneShardConfig, slugifyProjectName, validateConfig } from "../config/schema.js";
+import {
+  evaluateExportDirGitIgnore,
+  evaluateGitIgnore,
+  findGitWorktreeRoot,
+} from "../git/gitignore.js";
 import { readExportPresets, selectWebPreset } from "../godot/export-presets.js";
 import { readProjectGodot } from "../godot/project.js";
 
@@ -147,6 +152,29 @@ export function runInit(options: InitOptions = {}): InitResult {
   const presetName = options.preset ?? webPreset?.name ?? "Web";
   const exportDir = options.exportDir ?? webPreset?.exportDir ?? "build/web";
 
+  const gitRoot = findGitWorktreeRoot(cwd);
+  if (gitRoot) {
+    const absExportDir = isAbsolute(exportDir) ? exportDir : resolve(cwd, exportDir);
+    const exportIgnore = evaluateExportDirGitIgnore(gitRoot, absExportDir);
+    if (exportIgnore.insideWorktree && !exportIgnore.ignored) {
+      const suggestedEntry = exportIgnore.worktreeRelativePath
+        ? `/${exportIgnore.worktreeRelativePath}/`
+        : `/${exportDir.replace(/^\/+|\/+$/g, "")}/`;
+      warnings.push(
+        `Web export directory "${exportDir}" is not ignored by .gitignore. Add "${suggestedEntry}" to .gitignore so exported .wasm/.pck binaries are not committed to Git.`,
+      );
+    }
+
+    const presetsIgnore = evaluateGitIgnore(gitRoot, join(cwd, "export_presets.cfg"), {
+      isDirectory: false,
+    });
+    if (presetsIgnore.insideWorktree && presetsIgnore.ignored) {
+      warnings.push(
+        "export_presets.cfg is ignored by .gitignore. Headless CI exports require a committed Web preset, while gitignoring export_presets.cfg keeps platform signing secrets out of Git (pass signing keys/passwords via environment variables if committing export_presets.cfg).",
+      );
+    }
+  }
+
   const config: SceneShardConfig = {
     project: {
       name: projectName,
@@ -221,6 +249,9 @@ export function formatInitReport(result: InitResult): string {
     "Next steps:",
     "  1. Run `sceneshard doctor` to verify export presets and local toolchain.",
     "  2. Export your Godot 4 Web build and run `sceneshard preview` to test with COOP/COEP headers.",
+    "",
+    "Tip: `sceneshard.config.ts` executes directly via `npx sceneshard` with zero `package.json` required.",
+    "     Installing `sceneshard` as a devDependency (`npm i -D sceneshard`) is optional for IDE TypeScript autocomplete and type-checking.",
   );
 
   return lines.join("\n");

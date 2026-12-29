@@ -146,11 +146,55 @@ describe("sceneshard init", () => {
     const reportText = formatInitReport(result);
     expect(reportText).toContain("Starlight Drift");
     expect(reportText).toContain("dist/web");
+    expect(reportText).toContain("npx sceneshard");
+    expect(reportText).toContain("zero `package.json`");
+    expect(reportText).toContain("npm i -D sceneshard");
 
     // Verify generated TypeScript file actually loads and validates cleanly
     const loaded = await loadConfig(dir);
     expect(loaded?.validation.valid).toBe(true);
     expect(loaded?.config).toEqual(result.config);
+  });
+
+  it("checks git-root .gitignore rules during init (including subdirectory projects)", () => {
+    const repoRoot = makeTempProject();
+    mkdirSync(join(repoRoot, ".git"), { recursive: true });
+    writeFileSync(join(repoRoot, ".gitignore"), ".godot/\nexport_presets.cfg\n", "utf8");
+
+    writeValidGodot4Project(repoRoot, { name: "Board Classic" });
+    const unignoredResult = runInit({ cwd: repoRoot });
+    expect(
+      unignoredResult.warnings.some(
+        (w) => w.includes('Web export directory "build/web" is not ignored') && w.includes(".pck"),
+      ),
+    ).toBe(true);
+    expect(
+      unignoredResult.warnings.some(
+        (w) =>
+          w.includes("export_presets.cfg is ignored by .gitignore") &&
+          w.includes("Headless CI exports") &&
+          !w.includes("Rung"),
+      ),
+    ).toBe(true);
+
+    // Subdirectory project exporting to `../../build/tic-tac-toe/web` covered by repo-root `/build/`
+    writeFileSync(join(repoRoot, ".gitignore"), ".godot/\n/build/\n", "utf8");
+    const subProject = join(repoRoot, "games", "tic-tac-toe");
+    mkdirSync(subProject, { recursive: true });
+    writeValidGodot4Project(subProject, {
+      name: "Tic Tac Toe",
+      exportPresets: [
+        "[preset.0]",
+        'name="Web"',
+        'platform="Web"',
+        "runnable=true",
+        'export_path="../../build/tic-tac-toe/web/index.html"',
+        "",
+      ].join("\n"),
+    });
+
+    const subResult = runInit({ cwd: subProject });
+    expect(subResult.warnings).toEqual([]);
   });
 
   it("falls back to build/web with a warning when export_presets.cfg is absent", () => {
@@ -716,6 +760,194 @@ describe("sceneshard doctor", () => {
         process.env.NO_COLOR = savedNoColor;
       }
     }
+  });
+
+  it("includes mkdir -p <exportDir> in missing export build remediation hint", async () => {
+    const dir = makeTempProject();
+    writeValidGodot4Project(dir, { withBuildArtifacts: false });
+    runInit({ cwd: dir });
+
+    const report = await runDoctor({ cwd: dir, probeToolchain: () => HEALTHY_TOOLCHAIN });
+    const artifactsCheck = report.checks.find((c) => c.id === "web.export-artifacts");
+    expect(artifactsCheck?.status).toBe("info");
+    expect(artifactsCheck?.remediation).toContain(
+      'mkdir -p build/web && godot --headless --export-release "Web"',
+    );
+
+    // Also quotes export directories containing whitespace
+    const spacedDir = makeTempProject();
+    writeValidGodot4Project(spacedDir, {
+      exportPresets: [
+        "[preset.0]",
+        'name="Web Release"',
+        'platform="Web"',
+        "runnable=true",
+        'export_path="My Builds/web/index.html"',
+        "",
+      ].join("\n"),
+    });
+    runInit({ cwd: spacedDir });
+    const spacedReport = await runDoctor({
+      cwd: spacedDir,
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    const spacedCheck = spacedReport.checks.find((c) => c.id === "web.export-artifacts");
+    expect(spacedCheck?.remediation).toContain(
+      'mkdir -p "My Builds/web" && godot --headless --export-release "Web Release"',
+    );
+  });
+
+  it("anchors project resolution to dirname(configPath) when --config is passed without --dir", async () => {
+    const repoRoot = makeTempProject();
+    const subProjectDir = join(repoRoot, "games", "xiang-qi");
+    mkdirSync(subProjectDir, { recursive: true });
+    writeValidGodot4Project(subProjectDir, {
+      name: "Xiang Qi",
+      withBuildArtifacts: true,
+    });
+    runInit({ cwd: subProjectDir });
+
+    // 1. Programmatic call with explicit configFile and no cwd
+    const directReport = await runDoctor({
+      configFile: join(subProjectDir, "sceneshard.config.ts"),
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    expect(directReport.ok).toBe(true);
+    expect(directReport.cwd).toBe(subProjectDir);
+    expect(directReport.checks.find((c) => c.id === "project.exists")?.status).toBe("pass");
+    expect(directReport.checks.find((c) => c.id === "config.valid")?.status).toBe("pass");
+    expect(directReport.checks.find((c) => c.id === "web.export-artifacts")?.status).toBe("pass");
+
+    // 2. CLI invocation from parent repoRoot using relative `--config games/xiang-qi/sceneshard.config.ts`
+    const originalCwd = process.cwd();
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+    try {
+      process.chdir(repoRoot);
+      const exitCode = await runCli([
+        "doctor",
+        "--config",
+        "games/xiang-qi/sceneshard.config.ts",
+        "--json",
+      ]);
+      expect(exitCode).toBe(0);
+      const parsed = JSON.parse(logs.join("\n")) as DoctorReport;
+      expect(parsed.ok).toBe(true);
+      expect(parsed.cwd).toBe(realpathSync(subProjectDir));
+      expect(parsed.checks.find((c) => c.id === "project.exists")?.message).toContain("Xiang Qi");
+      expect(parsed.checks.find((c) => c.id === "web.export-artifacts")?.status).toBe("pass");
+    } finally {
+      process.chdir(originalCwd);
+      logSpy.mockRestore();
+    }
+  });
+
+  it("evaluates git-root .gitignore rules in doctor for root and subdirectory Godot projects", async () => {
+    const repoRoot = makeTempProject();
+    mkdirSync(join(repoRoot, ".git"), { recursive: true });
+    // Root .gitignore anchors `/build/` to repo root and gitignores `export_presets.cfg`
+    writeFileSync(join(repoRoot, ".gitignore"), "/build/\nexport_presets.cfg\n", "utf8");
+
+    // Subproject A exports to `../../build/alpha/web` (covered by repo-root `/build/`)
+    const alphaDir = join(repoRoot, "games", "alpha");
+    mkdirSync(alphaDir, { recursive: true });
+    writeValidGodot4Project(alphaDir, {
+      name: "Alpha",
+      exportPresets: [
+        "[preset.0]",
+        'name="Web"',
+        'platform="Web"',
+        "runnable=true",
+        'export_path="../../build/alpha/web/index.html"',
+        "",
+      ].join("\n"),
+    });
+    runInit({ cwd: alphaDir });
+
+    const alphaReport = await runDoctor({
+      configFile: join(alphaDir, "sceneshard.config.ts"),
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    expect(alphaReport.ok).toBe(true);
+    expect(alphaReport.checks.find((c) => c.id === "web.gitignore-export-dir")?.status).toBe(
+      "pass",
+    );
+    const presetsInfo = alphaReport.checks.find((c) => c.id === "web.gitignore-export-presets");
+    expect(presetsInfo?.status).toBe("info");
+    expect(presetsInfo?.remediation).toContain("Headless CI exports");
+    expect(presetsInfo?.remediation).toContain("signing");
+    expect(presetsInfo?.remediation).not.toContain("Rung");
+
+    // Subproject B exports to `build/web` (`games/beta/build/web`), NOT covered by anchored `/build/`
+    const betaDir = join(repoRoot, "games", "beta");
+    mkdirSync(betaDir, { recursive: true });
+    writeValidGodot4Project(betaDir, { name: "Beta" });
+    runInit({ cwd: betaDir });
+
+    const betaWarnReport = await runDoctor({
+      cwd: betaDir,
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    const unignoredCheck = betaWarnReport.checks.find((c) => c.id === "web.gitignore-export-dir");
+    expect(unignoredCheck?.status).toBe("warn");
+    expect(unignoredCheck?.remediation).toContain("/games/beta/build/web/");
+
+    // Adding a local `.gitignore` inside `games/beta` resolves the warning
+    writeFileSync(join(betaDir, ".gitignore"), "/build/\n!export_presets.cfg\n", "utf8");
+    const betaFixedReport = await runDoctor({
+      cwd: betaDir,
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    expect(betaFixedReport.checks.find((c) => c.id === "web.gitignore-export-dir")?.status).toBe(
+      "pass",
+    );
+    expect(
+      betaFixedReport.checks.find((c) => c.id === "web.gitignore-export-presets"),
+    ).toBeUndefined();
+  });
+
+  it("emits a non-blocking [INFO] hint when dev/test directories are not covered by exclude_filter", async () => {
+    const dir = makeTempProject();
+    writeValidGodot4Project(dir, { withBuildArtifacts: true });
+    mkdirSync(join(dir, "tests"), { recursive: true });
+    mkdirSync(join(dir, "addons", "gut"), { recursive: true });
+    mkdirSync(join(dir, "benchmarks"), { recursive: true });
+    runInit({ cwd: dir });
+
+    const uncoveredReport = await runDoctor({
+      cwd: dir,
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    expect(uncoveredReport.ok).toBe(true);
+    expect(uncoveredReport.summary.warn).toBe(0);
+
+    const filterCheck = uncoveredReport.checks.find((c) => c.id === "web.exclude-filter");
+    expect(filterCheck?.status).toBe("info");
+    expect(filterCheck?.message).toContain("tests/, addons/gut/, benchmarks/");
+    expect(filterCheck?.remediation).toContain("tests/*, addons/gut/*, benchmarks/*");
+
+    // Covering all three in export_presets.cfg suppresses the hint cleanly
+    writeFileSync(
+      join(dir, "export_presets.cfg"),
+      [
+        "[preset.0]",
+        'name="Web"',
+        'platform="Web"',
+        "runnable=true",
+        'exclude_filter="tests/*, addons/gut/*, benchmarks/*"',
+        'export_path="build/web/index.html"',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const coveredReport = await runDoctor({
+      cwd: dir,
+      probeToolchain: () => HEALTHY_TOOLCHAIN,
+    });
+    expect(coveredReport.checks.find((c) => c.id === "web.exclude-filter")).toBeUndefined();
   });
 });
 

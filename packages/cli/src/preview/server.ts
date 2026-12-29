@@ -14,6 +14,8 @@ export interface PreviewDirResolution {
 
 export interface ResolvePreviewDirInput {
   cwd: string;
+  /** Optional base directory for resolving explicit CLI `targetDir` (defaults to `cwd`). */
+  targetBaseDir?: string;
   targetDir?: string;
   config?: SceneShardConfig;
   exportPresets?: ParsedExportPresets | null;
@@ -29,7 +31,8 @@ export function resolvePreviewDirectory(
   input: ResolvePreviewDirInput,
 ): PreviewDirResolution | null {
   if (input.targetDir && input.targetDir.trim().length > 0) {
-    const dir = isAbsolute(input.targetDir) ? input.targetDir : resolve(input.cwd, input.targetDir);
+    const baseDir = input.targetBaseDir ?? input.cwd;
+    const dir = isAbsolute(input.targetDir) ? input.targetDir : resolve(baseDir, input.targetDir);
     return { dir, source: "cli-arg" };
   }
 
@@ -171,6 +174,15 @@ function applySecurityHeaders(res: ServerResponse, coopCoep: boolean): void {
   }
 }
 
+function isRootFaviconRequest(rawUrl: string): boolean {
+  const rawPathPart = (rawUrl.split("?")[0] ?? "/").split("#")[0] ?? "/";
+  try {
+    return decodeURIComponent(rawPathPart) === "/favicon.ico";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Creates a zero-dependency Node HTTP request handler for previewing Godot 4 Web builds.
  */
@@ -222,6 +234,12 @@ export function createPreviewHandler(
         finishText(403, `Forbidden: ${resolved.reason}\n`);
         return;
       case "not_found":
+        if (isRootFaviconRequest(rawUrl)) {
+          res.statusCode = 204;
+          options.onRequest?.({ method, url: rawUrl, statusCode: 204 });
+          res.end();
+          return;
+        }
         finishText(404, "Not Found\n");
         return;
       case "redirect":

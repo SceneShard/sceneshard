@@ -24,7 +24,7 @@ npm install --save-dev sceneshard
 
 ### `sceneshard init`
 
-Detects and parses `project.godot` and `export_presets.cfg` in your Godot 4 project and scaffolds a typed `sceneshard.config.ts`.
+Detects and parses `project.godot` and `export_presets.cfg` in your Godot 4 project and scaffolds a typed `sceneshard.config.ts`. Runs directly via `npx sceneshard` with zero `package.json` required (installing `sceneshard` as a devDependency is optional if you want IDE TypeScript autocomplete).
 
 ```bash
 sceneshard init
@@ -36,7 +36,7 @@ sceneshard init --dir ./my-game --export-dir build/web --force
 Validates your Godot 4 project and Web export readiness:
 
 - Parses and validates `project.godot` (Godot 4 `config_version=5`, project name, features) and `sceneshard.config.ts`.
-- Inspects `export_presets.cfg` for real Godot 4 Web misconfigurations (missing Web preset, unconfigured `export_path`, `variant/thread_support` and `variant/extensions_support` cross-origin isolation requirements).
+- Inspects `export_presets.cfg` for real Godot 4 Web misconfigurations (missing Web preset, unconfigured `export_path`, `variant/thread_support` and `variant/extensions_support` cross-origin isolation requirements, uncovered dev/test directories in `exclude_filter`, and Git `.gitignore` hygiene).
 - Checks local toolchain availability (`godot`/`godot4` binary & Web export templates, `node`, and `cf`/`wrangler`) with actionable remediation hints.
 
 ```bash

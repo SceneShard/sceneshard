@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -233,6 +233,53 @@ describe("preview HTTP server (ephemeral port)", () => {
     expect(malformedRes.statusCode).toBe(400);
   });
 
+  it("returns 204 No Content for missing /favicon.ico without aliasing index.icon.png, and serves 200 when favicon.ico exists", async () => {
+    const dir = makeTempDir();
+    writeMockWebBuild(dir);
+    writeFileSync(join(dir, "index.icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    const requestEvents: Array<{ method: string; url: string; statusCode: number }> = [];
+    const server = await startPreviewServer({
+      rootDir: dir,
+      host: "127.0.0.1",
+      port: 0,
+      onRequest: (info) => requestEvents.push(info),
+    });
+    activeServers.push(server);
+
+    const missingFavicon = await rawHttpRequest(server.port, "/favicon.ico");
+    expect(missingFavicon.statusCode).toBe(204);
+    expect(missingFavicon.body.length).toBe(0);
+    expect(missingFavicon.headers["cross-origin-opener-policy"]).toBe("same-origin");
+
+    const missingFaviconWithQuery = await rawHttpRequest(server.port, "/favicon.ico?v=1");
+    expect(missingFaviconWithQuery.statusCode).toBe(204);
+    expect(missingFaviconWithQuery.body.length).toBe(0);
+
+    const headFavicon = await rawHttpRequest(server.port, "/favicon.ico", "HEAD");
+    expect(headFavicon.statusCode).toBe(204);
+    expect(headFavicon.body.length).toBe(0);
+
+    // Subdirectory or other missing .ico paths still return 404
+    const nestedFavicon = await rawHttpRequest(server.port, "/assets/favicon.ico");
+    expect(nestedFavicon.statusCode).toBe(404);
+
+    // If an actual favicon.ico file exists on disk, serve it normally with 200 image/x-icon
+    const icoBytes = Buffer.from([0x00, 0x00, 0x01, 0x00]);
+    writeFileSync(join(dir, "favicon.ico"), icoBytes);
+
+    const presentFavicon = await rawHttpRequest(server.port, "/favicon.ico");
+    expect(presentFavicon.statusCode).toBe(200);
+    expect(presentFavicon.headers["content-type"]).toBe("image/x-icon");
+    expect(presentFavicon.body).toEqual(icoBytes);
+
+    expect(requestEvents).toContainEqual({
+      method: "GET",
+      url: "/favicon.ico",
+      statusCode: 204,
+    });
+  });
+
   it("returns 404 for missing files and 405 for unsupported HTTP methods", async () => {
     const dir = makeTempDir();
     writeMockWebBuild(dir);
@@ -283,5 +330,65 @@ describe("preview HTTP server (ephemeral port)", () => {
     expect(started.source).toBe("export-presets");
     expect(started.warnings.some((w) => w.includes("SharedArrayBuffer"))).toBe(true);
     expect(warnings.some((w) => w.includes("SharedArrayBuffer"))).toBe(true);
+  });
+
+  it("anchors preview project resolution to dirname(configPath) when --config is passed without --dir", async () => {
+    const repoRoot = makeTempDir("sceneshard-preview-repo-");
+    const subProjectDir = join(repoRoot, "games", "xiang-qi");
+    const subBuildDir = join(subProjectDir, "build", "web");
+    mkdirSync(subBuildDir, { recursive: true });
+    writeMockWebBuild(subBuildDir);
+
+    writeFileSync(
+      join(subProjectDir, "sceneshard.config.ts"),
+      [
+        'import { defineConfig } from "sceneshard";',
+        "export default defineConfig({",
+        '  project: { name: "Xiang Qi" },',
+        '  web: { preset: "Web", exportDir: "build/web", godotVersion: "4.6" },',
+        "  preview: { port: 0, coopCoep: true },",
+        "});",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const originalCwd = process.cwd();
+    const logs: string[] = [];
+    try {
+      process.chdir(repoRoot);
+      const started = await startPreviewCommand({
+        configFile: "games/xiang-qi/sceneshard.config.ts",
+        port: 0,
+        log: (msg) => logs.push(msg),
+      });
+      activeServers.push(started.server);
+
+      expect(started.source).toBe("config");
+      expect(started.server.rootDir).toBe(realpathSync(subBuildDir));
+      expect(logs.some((line) => line.includes("games/xiang-qi/build/web"))).toBe(true);
+
+      const res = await rawHttpRequest(started.server.port, "/");
+      expect(res.statusCode).toBe(200);
+      expect(res.body.toString("utf8")).toContain("Godot Web");
+
+      // Explicit positional `[dir]` still resolves relative to caller's working directory (repoRoot)
+      const overrideBuildDir = join(repoRoot, "override-web");
+      mkdirSync(overrideBuildDir, { recursive: true });
+      writeMockWebBuild(overrideBuildDir);
+
+      const startedWithTarget = await startPreviewCommand({
+        targetDir: "override-web",
+        configFile: "games/xiang-qi/sceneshard.config.ts",
+        port: 0,
+        log: () => {},
+      });
+      activeServers.push(startedWithTarget.server);
+
+      expect(startedWithTarget.source).toBe("cli-arg");
+      expect(startedWithTarget.server.rootDir).toBe(realpathSync(overrideBuildDir));
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });

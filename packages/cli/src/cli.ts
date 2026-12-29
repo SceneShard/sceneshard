@@ -46,7 +46,7 @@ const DOCTOR_HELP = `Usage: sceneshard doctor [options]
 Validate project.godot, sceneshard.config.ts, Godot 4 Web export presets, and local toolchain.
 
 Options:
-  --dir <path>           Godot project root directory (default: current directory)
+  --dir <path>           Godot project root directory (default: dirname(--config) or current directory)
   --config <path>        Explicit path to sceneshard.config.ts
   --json                 Output machine-readable JSON diagnostics
   -h, --help             Show this help`;
@@ -59,7 +59,7 @@ Arguments:
   [dir]                  Optional directory to serve (falls back to sceneshard.config.ts or export_presets.cfg)
 
 Options:
-  --dir <path>           Project directory used to resolve config/presets (default: current directory)
+  --dir <path>           Project directory used to resolve config/presets (default: dirname(--config) or current directory)
   --config <path>        Explicit path to sceneshard.config.ts
   --port <number>        Port to listen on (default: 8080; 0 picks an ephemeral port)
   --host <host>          Host interface to bind (default: 127.0.0.1)
