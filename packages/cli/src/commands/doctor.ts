@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { isAbsolute, normalize, resolve } from "node:path";
+import { isAbsolute, join, normalize, resolve } from "node:path";
+import { styleText } from "node:util";
 import { loadConfig } from "../config/loader.js";
 import type { SceneShardConfig } from "../config/schema.js";
 import {
@@ -9,7 +10,14 @@ import {
   selectWebPreset,
 } from "../godot/export-presets.js";
 import { readProjectGodot } from "../godot/project.js";
-import { probeLocalToolchain, type ToolchainProber } from "../toolchain/probe.js";
+import {
+  type GodotWebTemplateDir,
+  type ParsedGodotVersion,
+  parseGodotVersion,
+  probeLocalToolchain,
+  type ToolchainProber,
+  type WebTemplatesProbeResult,
+} from "../toolchain/probe.js";
 
 export type CheckStatus = "pass" | "warn" | "fail" | "info";
 
@@ -72,6 +80,44 @@ function summarizeWebExportDir(dirPath: string): {
 
 function normalizeRelative(cwd: string, p: string): string {
   return normalize(isAbsolute(p) ? p : resolve(cwd, p));
+}
+
+function resolveTemplateEntries(webTemplates: WebTemplatesProbeResult): GodotWebTemplateDir[] {
+  if (webTemplates.templates) {
+    return webTemplates.templates;
+  }
+  return webTemplates.matchedVersions.map((version) => ({
+    version,
+    path: webTemplates.templatesDir ? join(webTemplates.templatesDir, version) : "",
+    isStandardDir: true,
+  }));
+}
+
+function formatTemplateEntry(entry: GodotWebTemplateDir): string {
+  return entry.path ? `${entry.version} (${entry.path})` : entry.version;
+}
+
+function suggestedInstallVersionFlag(parsed: ParsedGodotVersion): string {
+  if (
+    parsed.status &&
+    !parsed.templateVersion?.endsWith(".mono") &&
+    (parsed.status === "stable" || /^(?:alpha|beta|rc|dev)\d+$/i.test(parsed.status))
+  ) {
+    const versionNum =
+      parsed.patch !== null ? `${parsed.major}.${parsed.minor}.${parsed.patch}` : parsed.majorMinor;
+    return ` --version ${versionNum}-${parsed.status}`;
+  }
+  return "";
+}
+
+function suggestedProjectInstallVersionFlag(target: ParsedGodotVersion): string {
+  const versionNum =
+    target.patch !== null ? `${target.major}.${target.minor}.${target.patch}` : target.majorMinor;
+  return ` --version ${versionNum}-stable`;
+}
+
+function compareMajorMinor(a: ParsedGodotVersion, b: ParsedGodotVersion): number {
+  return a.major !== b.major ? a.major - b.major : a.minor - b.minor;
 }
 
 /**
@@ -395,14 +441,71 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       : {}),
   });
 
+  const parsedGodotBinary =
+    toolchain.godot.found && toolchain.godot.version
+      ? parseGodotVersion(toolchain.godot.version)
+      : null;
+
+  const projectParsed =
+    project?.isGodot4 && project.godotVersion ? parseGodotVersion(project.godotVersion) : null;
+  const configGodotVersion = loadedConfig?.web.godotVersion;
+  const configParsed = configGodotVersion?.startsWith("4.")
+    ? parseGodotVersion(configGodotVersion)
+    : null;
+  const projectTargetVersion = projectParsed ?? configParsed;
+
+  const driftedTargets: string[] = [];
+  const driftedFileNames: string[] = [];
+  const driftedTargetVersions: ParsedGodotVersion[] = [];
+
   if (toolchain.godot.found) {
-    checks.push({
-      id: "toolchain.godot",
-      category: "toolchain",
-      status: "pass",
-      title: "Godot binary",
-      message: `Found \`${toolchain.godot.command}\` (${toolchain.godot.version}).`,
-    });
+    if (
+      parsedGodotBinary &&
+      projectParsed &&
+      projectParsed.majorMinor !== parsedGodotBinary.majorMinor
+    ) {
+      driftedTargets.push(`project.godot ("${project?.godotVersion}")`);
+      driftedFileNames.push("project.godot");
+      driftedTargetVersions.push(projectParsed);
+    }
+
+    if (
+      parsedGodotBinary &&
+      configParsed &&
+      configParsed.majorMinor !== parsedGodotBinary.majorMinor
+    ) {
+      driftedTargets.push(`sceneshard.config.ts web.godotVersion ("${configGodotVersion}")`);
+      driftedFileNames.push("sceneshard.config.ts");
+      if (!driftedTargetVersions.some((v) => v.majorMinor === configParsed.majorMinor)) {
+        driftedTargetVersions.push(configParsed);
+      }
+    }
+
+    if (parsedGodotBinary && driftedTargets.length > 0) {
+      const expectedMinorLabel = driftedTargetVersions.map((v) => `${v.majorMinor}.x`).join(" / ");
+      const isNewerGodot4Binary =
+        parsedGodotBinary.major === 4 &&
+        driftedTargetVersions.every((target) => compareMajorMinor(parsedGodotBinary, target) > 0);
+      const upgradeNote = isNewerGodot4Binary
+        ? `, or update ${driftedFileNames.join(" / ")} if upgrading to Godot ${parsedGodotBinary.majorMinor}`
+        : "";
+      checks.push({
+        id: "toolchain.godot",
+        category: "toolchain",
+        status: "warn",
+        title: "Godot binary",
+        message: `Found \`${toolchain.godot.command}\` (${toolchain.godot.version}), whose minor version (${parsedGodotBinary.majorMinor}) differs from ${driftedTargets.join(" and ")}.`,
+        remediation: `Use a Godot ${expectedMinorLabel} binary (or set \`SCENESHARD_GODOT_BIN=/path/to/godot\`)${upgradeNote}.`,
+      });
+    } else {
+      checks.push({
+        id: "toolchain.godot",
+        category: "toolchain",
+        status: "pass",
+        title: "Godot binary",
+        message: `Found \`${toolchain.godot.command}\` (${toolchain.godot.version}).`,
+      });
+    }
   } else {
     checks.push({
       id: "toolchain.godot",
@@ -415,24 +518,132 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     });
   }
 
-  if (toolchain.webTemplates.hasWebTemplates) {
-    checks.push({
-      id: "toolchain.web-templates",
-      category: "toolchain",
-      status: "pass",
-      title: "Godot Web export templates",
-      message: `Found Web export templates for: ${toolchain.webTemplates.matchedVersions.join(", ")}.`,
-    });
+  const hasBinaryMinorDrift = parsedGodotBinary !== null && driftedTargetVersions.length > 0;
+  const anchorTarget = projectTargetVersion ?? driftedTargetVersions[0] ?? null;
+
+  const templateEntries = resolveTemplateEntries(toolchain.webTemplates);
+  if (toolchain.webTemplates.hasWebTemplates && templateEntries.length > 0) {
+    const formattedTemplates = templateEntries.map(formatTemplateEntry).join(", ");
+    const expectedTemplateVersion = parsedGodotBinary?.templateVersion ?? null;
+
+    if (hasBinaryMinorDrift && anchorTarget) {
+      const relevantMatches = templateEntries.filter((entry) => {
+        const entryMinor = parseGodotVersion(entry.version)?.majorMinor;
+        const matchesProject =
+          entryMinor !== undefined &&
+          (entryMinor === anchorTarget.majorMinor ||
+            driftedTargetVersions.some((v) => v.majorMinor === entryMinor));
+        const matchesBinary =
+          expectedTemplateVersion !== null && entry.version === expectedTemplateVersion;
+        return matchesProject || matchesBinary;
+      });
+      const hasStandardRelevantMatch = relevantMatches.some(
+        (entry) => entry.isStandardDir !== false,
+      );
+      const projectVersionFlag = suggestedProjectInstallVersionFlag(anchorTarget);
+
+      if (hasStandardRelevantMatch) {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "pass",
+          title: "Godot Web export templates",
+          message: `Found Web export templates for: ${formattedTemplates}.`,
+        });
+      } else if (relevantMatches.length > 0) {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "warn",
+          title: "Godot Web export templates",
+          message: `Found Godot ${anchorTarget.majorMinor} Web export templates only in custom SCENESHARD_GODOT_TEMPLATES_DIR (${formattedTemplates}); Godot itself only reads the standard OS export_templates directory.`,
+          remediation: `Unset \`SCENESHARD_GODOT_TEMPLATES_DIR\` and run \`sceneshard templates install${projectVersionFlag}\` (or install via Godot Editor -> Manage Export Templates) so Godot can locate templates in the standard OS export_templates directory.`,
+        });
+      } else {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "warn",
+          title: "Godot Web export templates",
+          message: `No Web export templates matching project target Godot ${anchorTarget.majorMinor} found (installed: ${formattedTemplates}).`,
+          remediation: `Run \`sceneshard templates install${projectVersionFlag}\` (or Godot Editor -> Manage Export Templates) to install Godot ${anchorTarget.majorMinor} Web export templates into the standard OS export_templates directory.`,
+        });
+      }
+    } else if (expectedTemplateVersion) {
+      const exactMatches = templateEntries.filter(
+        (entry) => entry.version === expectedTemplateVersion,
+      );
+      const hasStandardMatch = exactMatches.some((entry) => entry.isStandardDir !== false);
+
+      if (hasStandardMatch) {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "pass",
+          title: "Godot Web export templates",
+          message: `Found Web export templates for: ${formattedTemplates}.`,
+        });
+      } else if (exactMatches.length > 0) {
+        const versionFlag = parsedGodotBinary ? suggestedInstallVersionFlag(parsedGodotBinary) : "";
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "warn",
+          title: "Godot Web export templates",
+          message: `Found "${expectedTemplateVersion}" Web export templates only in custom SCENESHARD_GODOT_TEMPLATES_DIR (${formattedTemplates}); Godot itself only reads the standard OS export_templates directory.`,
+          remediation: `Unset \`SCENESHARD_GODOT_TEMPLATES_DIR\` and run \`sceneshard templates install${versionFlag || " --version <tag>"}\` (or install via Godot Editor -> Manage Export Templates) so Godot can locate "${expectedTemplateVersion}" in the standard OS export_templates directory.`,
+        });
+      } else {
+        const versionFlag = parsedGodotBinary ? suggestedInstallVersionFlag(parsedGodotBinary) : "";
+        const installHint = versionFlag
+          ? `Run \`sceneshard templates install${versionFlag}\` (or Godot Editor -> Manage Export Templates) to install "${expectedTemplateVersion}" templates`
+          : `Install "${expectedTemplateVersion}" Web export templates into the standard OS export_templates directory (via Godot Editor -> Manage Export Templates, or \`sceneshard templates install --version <tag>\` for an official release)`;
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "warn",
+          title: "Godot Web export templates",
+          message: `Godot binary (${toolchain.godot.version}) requires "${expectedTemplateVersion}" export templates, but found: ${formattedTemplates}.`,
+          remediation: `${installHint}, or set \`SCENESHARD_GODOT_BIN\` to a Godot binary matching an installed template version.`,
+        });
+      }
+    } else {
+      const hasAnyStandard = templateEntries.some((entry) => entry.isStandardDir !== false);
+      if (hasAnyStandard) {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "pass",
+          title: "Godot Web export templates",
+          message: `Found Web export templates for: ${formattedTemplates}.`,
+        });
+      } else {
+        checks.push({
+          id: "toolchain.web-templates",
+          category: "toolchain",
+          status: "warn",
+          title: "Godot Web export templates",
+          message: `Found Web export templates only in custom SCENESHARD_GODOT_TEMPLATES_DIR (${formattedTemplates}); Godot itself only reads the standard OS export_templates directory.`,
+          remediation:
+            "Install templates into the standard OS export_templates directory (unset `SCENESHARD_GODOT_TEMPLATES_DIR` and run `sceneshard templates install`, or use Godot Editor -> Manage Export Templates).",
+        });
+      }
+    }
   } else {
+    const versionFlag =
+      hasBinaryMinorDrift && anchorTarget
+        ? suggestedProjectInstallVersionFlag(anchorTarget)
+        : parsedGodotBinary
+          ? suggestedInstallVersionFlag(parsedGodotBinary)
+          : "";
     checks.push({
       id: "toolchain.web-templates",
       category: "toolchain",
       status: "warn",
       title: "Godot Web export templates",
       message:
-        "No Godot Web export templates (web_*_release.zip) detected in standard template directories.",
-      remediation:
-        "Run `sceneshard templates install` to fetch Web-only export templates via HTTP Range, install via Godot Editor (Editor -> Manage Export Templates), or set `SCENESHARD_GODOT_TEMPLATES_DIR`.",
+        "No Godot Web export templates (web_release.zip / web_nothreads_release.zip) detected in standard template directories.",
+      remediation: `Run \`sceneshard templates install${versionFlag}\` to fetch Web-only export templates via HTTP Range or install via Godot Editor (Editor -> Manage Export Templates). Note: Godot reads the standard OS export_templates directory directly (\`SCENESHARD_GODOT_TEMPLATES_DIR\` is reserved for custom CLI template installs and SceneShard tooling).`,
     });
   }
 
@@ -487,6 +698,13 @@ const STATUS_BADGE: Record<CheckStatus, string> = {
   info: "[INFO]",
 };
 
+const STATUS_STYLE: Record<CheckStatus, Parameters<typeof styleText>[0]> = {
+  pass: ["bold", "green"],
+  warn: ["bold", "yellow"],
+  fail: ["bold", "red"],
+  info: ["bold", "cyan"],
+};
+
 const CATEGORY_LABEL: Record<CheckCategory, string> = {
   project: "Godot Project",
   config: "SceneShard Config",
@@ -494,10 +712,45 @@ const CATEGORY_LABEL: Record<CheckCategory, string> = {
   toolchain: "Local Toolchain",
 };
 
+export interface FormatDoctorReportOptions {
+  /**
+   * Style `[PASS]` / `[WARN]` / `[FAIL]` / `[INFO]` badges with ANSI bold and color codes.
+   * Defaults to `false` for programmatic callers; enabled automatically by the CLI on interactive TTYs.
+   */
+  color?: boolean;
+}
+
+/**
+ * Determines whether ANSI colors should be emitted for an output stream and environment,
+ * honoring `NO_COLOR`, `NODE_DISABLE_COLORS`, `FORCE_COLOR`, `TERM=dumb`, and `stream.isTTY`.
+ */
+export function shouldColorizeOutput(
+  stream: { isTTY?: boolean } | undefined = process.stdout,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (
+    (env.NO_COLOR !== undefined && env.NO_COLOR !== "") ||
+    (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== "")
+  ) {
+    return false;
+  }
+  if (env.FORCE_COLOR !== undefined) {
+    return env.FORCE_COLOR !== "0" && env.FORCE_COLOR.toLowerCase() !== "false";
+  }
+  if (env.TERM === "dumb") {
+    return false;
+  }
+  return Boolean(stream?.isTTY);
+}
+
 /**
  * Formats a `DoctorReport` for human-readable terminal display.
  */
-export function formatDoctorReport(report: DoctorReport): string {
+export function formatDoctorReport(
+  report: DoctorReport,
+  options: FormatDoctorReportOptions = {},
+): string {
+  const useColor = options.color ?? false;
   const lines: string[] = [`SceneShard Doctor (${report.cwd})`, ""];
   const categories: CheckCategory[] = ["project", "config", "web-export", "toolchain"];
 
@@ -508,7 +761,11 @@ export function formatDoctorReport(report: DoctorReport): string {
     }
     lines.push(`${CATEGORY_LABEL[category]}:`);
     for (const check of items) {
-      lines.push(`  ${STATUS_BADGE[check.status]} ${check.title}: ${check.message}`);
+      const rawBadge = STATUS_BADGE[check.status];
+      const badge = useColor
+        ? styleText(STATUS_STYLE[check.status], rawBadge, { validateStream: false })
+        : rawBadge;
+      lines.push(`  ${badge} ${check.title}: ${check.message}`);
       if (check.remediation) {
         lines.push(`         Hint: ${check.remediation}`);
       }

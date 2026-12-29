@@ -2,7 +2,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { formatDoctorReport, runDoctor } from "./commands/doctor.js";
+import { formatDoctorReport, runDoctor, shouldColorizeOutput } from "./commands/doctor.js";
 import { formatInitReport, runInit } from "./commands/init.js";
 import { startPreviewCommand } from "./commands/preview.js";
 import {
@@ -173,7 +173,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (parsed.values.json) {
         console.log(JSON.stringify(report, null, 2));
       } else {
-        console.log(formatDoctorReport(report));
+        console.log(formatDoctorReport(report, { color: shouldColorizeOutput() }));
       }
 
       return report.ok ? 0 : 1;

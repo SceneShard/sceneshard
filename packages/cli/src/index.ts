@@ -5,8 +5,10 @@ export {
   type DoctorOptions,
   type DoctorReport,
   type DoctorSummary,
+  type FormatDoctorReportOptions,
   formatDoctorReport,
   runDoctor,
+  shouldColorizeOutput,
 } from "./commands/doctor.js";
 export {
   formatInitReport,
@@ -96,8 +98,11 @@ export {
 } from "./preview/server.js";
 export {
   type BinaryProbeResult,
+  type GodotWebTemplateDir,
   getGodotExportTemplatesDirs,
   type NodeProbeResult,
+  type ParsedGodotVersion,
+  parseGodotVersion,
   parseNodeVersion,
   probeGodotWebTemplates,
   probeLocalToolchain,
