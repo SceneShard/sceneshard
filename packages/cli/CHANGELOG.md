@@ -5,6 +5,27 @@ All notable changes to the `sceneshard` CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.4] - 2026-12-28
+
+### Added
+
+- Git-worktree-root hierarchical `.gitignore` evaluation (`findGitWorktreeRoot`, `evaluateGitIgnore`, `evaluateExportDirGitIgnore`) across `sceneshard init` and `sceneshard doctor` to warn when `web.exportDir` is unignored and emit an informational note when `export_presets.cfg` is gitignored (explaining headless CI exports vs. keeping platform signing secrets out of Git).
+- Non-blocking `[INFO]` diagnostic in `sceneshard doctor` (`web.exclude-filter`) when common dev/test directories (`tests/`, `test/`, `addons/gut/`, `addons/gdUnit4/`, `benchmarks/`) exist without `.gdignore` and are not covered by `exclude_filter` in `export_presets.cfg`.
+- Zero-`package.json` tip in `sceneshard init` output noting direct execution via `npx sceneshard` and optional `npm i -D sceneshard` installation for IDE TypeScript autocomplete and type-checking.
+- TTY-aware ANSI bold and color styling for `[PASS]`, `[WARN]`, `[FAIL]`, and `[INFO]` diagnostic badges (honoring `NO_COLOR`, `NODE_DISABLE_COLORS`, `FORCE_COLOR`, and `TERM=dumb`).
+
+### Changed
+
+- Switched automated npm OIDC releases in `.github/workflows/release.yml` to split unprivileged `preflight` tarball validation (`dry_run: true`) from `npm-publish` environment staging (`npm stage publish --provenance --access public`), standardized strictly on `v<version>` and `<slug>-v<version>` release tags.
+
+### Fixed
+
+- Cross-checked detected local Godot binary versions (`parseGodotVersion`) against `project.godot` / `sceneshard.config.ts` (`web.godotVersion`) minor versions and installed Web export template directories, warning on version drift or missing exact template matches and anchoring `sceneshard templates install --version` hints on the project's target minor version.
+- Deduplicated discovered Web export template directories via `fs.realpathSync`, formatted entries as `version (path)` in human and `--json` outputs, and clarified `SCENESHARD_GODOT_TEMPLATES_DIR` vs. standard OS `export_templates` diagnostics (`web_release.zip / web_nothreads_release.zip`).
+- Anchored `sceneshard doctor` and `sceneshard preview` project resolution (`project.godot`, `export_presets.cfg`, and relative `web.exportDir` paths) to `dirname(configPath)` when `--config` is passed without `--dir`, while preserving caller-relative positional `sceneshard preview [dir]` targets.
+- Updated `sceneshard doctor` missing-export remediation hint to `mkdir -p <exportDir> && godot --headless --export-release "<preset>"`.
+- Returned `204 No Content` for `GET`/`HEAD /favicon.ico` in `sceneshard preview` when no `favicon.ico` exists on disk, eliminating browser fallback `404` log noise without aliasing `<export_name>.icon.png`.
+
 ## [0.0.3] - 2026-12-18
 
 ### Added
