@@ -14,10 +14,8 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
  * - Unscoped `sceneshard` CLI (`packages/cli`):
  *   - `v<version>` (canonical, e.g. `v0.0.3`)
  *   - `cli-v<version>` (e.g. `cli-v0.0.3`)
- *   - `sceneshard@<version>` (legacy fallback)
  * - Public scoped `@sceneshard/<slug>` packages (`packages/<slug>`):
  *   - `<slug>-v<version>` (canonical, e.g. `protocol-v0.0.1`)
- *   - `@sceneshard/<slug>@<version>` (e.g. `@sceneshard/protocol@0.0.1`)
  */
 export function parseReleaseTag(rawTag) {
   const tag = String(rawTag ?? "").trim();
@@ -38,38 +36,6 @@ export function parseReleaseTag(rawTag) {
       slug: "cli",
       packageDir: "packages/cli",
       expectedName: "sceneshard",
-      expectedVersion: version,
-    };
-  }
-
-  if (tag.startsWith("sceneshard@")) {
-    const version = tag.slice("sceneshard@".length);
-    if (!SEMVER_PATTERN.test(version)) {
-      throw new Error(`Invalid SemVer in release tag "${tag}".`);
-    }
-    return {
-      slug: "cli",
-      packageDir: "packages/cli",
-      expectedName: "sceneshard",
-      expectedVersion: version,
-    };
-  }
-
-  const scopedAtMatch = /^@sceneshard\/([a-z0-9][a-z0-9-]*)@(.+)$/.exec(tag);
-  if (scopedAtMatch) {
-    const [, slug, version] = scopedAtMatch;
-    if (slug === "cli") {
-      throw new Error(
-        `Invalid tag "${tag}": packages/cli is published as unscoped "sceneshard" (use "v${version}").`,
-      );
-    }
-    if (!SEMVER_PATTERN.test(version)) {
-      throw new Error(`Invalid SemVer in release tag "${tag}".`);
-    }
-    return {
-      slug,
-      packageDir: `packages/${slug}`,
-      expectedName: `@sceneshard/${slug}`,
       expectedVersion: version,
     };
   }

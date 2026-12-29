@@ -87,16 +87,12 @@ describe("multi-package npm OIDC release target resolver", () => {
       expectedVersion: "0.1.0-alpha.1",
     });
 
-    expect(parseReleaseTag("@sceneshard/protocol@0.0.1")).toEqual({
-      slug: "protocol",
-      packageDir: "packages/protocol",
-      expectedName: "@sceneshard/protocol",
-      expectedVersion: "0.0.1",
-    });
-
     expect(() => parseReleaseTag("")).toThrow(/Missing RELEASE_TAG/);
     expect(() => parseReleaseTag("vnot-semver")).toThrow(/Invalid SemVer/);
-    expect(() => parseReleaseTag("@sceneshard/cli@0.0.1")).toThrow(/unscoped "sceneshard"/);
+    expect(() => parseReleaseTag("fix-negative-values")).toThrow(/Unsupported release tag/);
+    expect(() => parseReleaseTag("sceneshard@0.0.3")).toThrow(/Unsupported release tag/);
+    expect(() => parseReleaseTag("@sceneshard/protocol@0.0.1")).toThrow(/Unsupported release tag/);
+    expect(() => parseReleaseTag("@sceneshard/cli@0.0.1")).toThrow(/Unsupported release tag/);
     expect(() => parseReleaseTag("../evil-v0.0.1")).toThrow(/Unsupported release tag/);
   });
 
