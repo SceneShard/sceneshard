@@ -1,6 +1,18 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { type GodotValue, parseGodotIni } from "./ini.js";
+
+/**
+ * Well-known Godot development, testing, and benchmark directories that typically should not be
+ * packed into production `.pck` Web builds unless intentionally required at runtime.
+ */
+export const WELL_KNOWN_DEV_TEST_DIRS = [
+  "tests",
+  "test",
+  "addons/gut",
+  "addons/gdUnit4",
+  "benchmarks",
+] as const;
 
 export interface GodotWebOptions {
   /** `variant/thread_support` (requires COOP/COEP `SharedArrayBuffer` when `true`). */
@@ -24,6 +36,10 @@ export interface GodotExportPreset {
   exportPath: string;
   /** Derived export directory from `export_path`, or `null` if `export_path` is empty. */
   exportDir: string | null;
+  /** Raw `exclude_filter` string from `[preset.N]` (comma-separated glob patterns). */
+  excludeFilter: string;
+  /** Trimmed non-empty patterns parsed from `exclude_filter`. */
+  excludeFilters: string[];
   /** Raw `[preset.N.options]` entries. */
   options: Record<string, GodotValue>;
   /** Parsed Web-specific options (populated for `platform === "Web"` presets). */
@@ -103,6 +119,8 @@ export function parseExportPresets(content: string, filePath?: string): ParsedEx
     const runnable = asBoolean(presetData.runnable, false);
     const exportPath = asString(presetData.export_path, "");
     const exportDir = resolveExportDirFromPath(exportPath);
+    const excludeFilter = asString(presetData.exclude_filter, "");
+    const excludeFilters = parseExcludeFilters(excludeFilter);
 
     const isWeb = platform.toLowerCase() === "web";
     const webOptions: GodotWebOptions | undefined = isWeb
@@ -120,6 +138,8 @@ export function parseExportPresets(content: string, filePath?: string): ParsedEx
       runnable,
       exportPath,
       exportDir,
+      excludeFilter,
+      excludeFilters,
       options,
       ...(webOptions ? { webOptions } : {}),
     };
@@ -183,4 +203,113 @@ export function selectWebPreset(
  */
 export function requiresCrossOriginIsolation(preset: GodotExportPreset): boolean {
   return Boolean(preset.webOptions?.threadSupport || preset.webOptions?.extensionsSupport);
+}
+
+/**
+ * Splits a Godot `exclude_filter` comma-separated string into trimmed non-empty glob entries.
+ */
+export function parseExcludeFilters(rawExcludeFilter: string): string[] {
+  return rawExcludeFilter
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+function compileGodotWildcard(pattern: string): RegExp {
+  let expr = "^";
+  for (const ch of pattern) {
+    if (ch === "*") {
+      expr += ".*";
+    } else if (ch === "?") {
+      expr += ".";
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      expr += `\\${ch}`;
+    } else {
+      expr += ch;
+    }
+  }
+  expr += "$";
+  return new RegExp(expr, "i");
+}
+
+/**
+ * Returns whether a project-relative directory (such as `"tests"` or `"addons/gut"`) is
+ * covered by at least one glob pattern in a Godot preset's `exclude_filter`.
+ */
+export function isDirCoveredByExcludeFilters(
+  dirRelPath: string,
+  excludeFilters: readonly string[],
+): boolean {
+  const dirClean = dirRelPath.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  if (dirClean.length === 0) {
+    return false;
+  }
+
+  const probeDirect = `${dirClean}/__sceneshard_probe__.gd`;
+  const probeNested = `${dirClean}/nested/__sceneshard_probe__.tscn`;
+
+  for (const rawFilter of excludeFilters) {
+    let normalized = rawFilter.trim().replaceAll("\\", "/");
+    if (normalized.toLowerCase().startsWith("res://")) {
+      normalized = normalized.slice(6);
+    }
+    normalized = normalized.replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
+    if (normalized.length === 0) {
+      continue;
+    }
+
+    const withoutTrailingSlash = normalized.replace(/\/+$/, "");
+    const lowerClean = dirClean.toLowerCase();
+    const lowerFilter = withoutTrailingSlash.toLowerCase();
+    if (
+      lowerFilter === lowerClean ||
+      (normalized.endsWith("/") && lowerClean.startsWith(`${lowerFilter}/`))
+    ) {
+      return true;
+    }
+
+    const regex = compileGodotWildcard(normalized);
+    if (regex.test(probeDirect) && regex.test(probeNested)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Inspects `projectDir` for well-known dev/test directories (`tests/`, `test/`, `addons/gut/`,
+ * `addons/gdUnit4/`, `benchmarks/`) that exist on disk, do not contain `.gdignore`, and are
+ * not covered by `excludeFilters`. Returns matching directory labels with trailing `/`
+ * (e.g. `["tests/", "addons/gut/"]`).
+ */
+export function findUncoveredDevTestDirs(
+  projectDir: string,
+  excludeFilters: readonly string[],
+): string[] {
+  const uncovered: string[] = [];
+
+  for (const relDir of WELL_KNOWN_DEV_TEST_DIRS) {
+    const absDir = join(projectDir, ...relDir.split("/"));
+    if (!existsSync(absDir)) {
+      continue;
+    }
+    try {
+      if (!statSync(absDir).isDirectory()) {
+        continue;
+      }
+      // Directories with a `.gdignore` file are already excluded by Godot from imports and exports.
+      if (existsSync(join(absDir, ".gdignore"))) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+
+    if (!isDirCoveredByExcludeFilters(relDir, excludeFilters)) {
+      uncovered.push(`${relDir}/`);
+    }
+  }
+
+  return uncovered;
 }

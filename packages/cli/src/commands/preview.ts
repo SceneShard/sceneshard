@@ -1,6 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
-import { loadConfig } from "../config/loader.js";
+import { loadConfig, resolveProjectAndConfigPaths } from "../config/loader.js";
 import type { SceneShardConfig } from "../config/schema.js";
 import {
   readExportPresets,
@@ -49,13 +48,21 @@ export interface StartedPreviewCommand {
 export async function startPreviewCommand(
   options: PreviewCommandOptions = {},
 ): Promise<StartedPreviewCommand> {
-  const cwd = resolve(options.cwd ?? process.cwd());
+  const {
+    invocationCwd,
+    projectDir: cwd,
+    resolvedConfigFile,
+  } = resolveProjectAndConfigPaths({
+    ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+    ...(options.configFile !== undefined ? { configFile: options.configFile } : {}),
+  });
+  const displayBase = options.cwd !== undefined ? cwd : invocationCwd;
   const log = options.log ?? ((msg: string) => console.log(msg));
   const warn = options.warn ?? ((msg: string) => console.warn(msg));
   const warnings: string[] = [];
 
   let config: SceneShardConfig | undefined;
-  const loaded = await loadConfig(cwd, options.configFile);
+  const loaded = await loadConfig(cwd, resolvedConfigFile);
   if (loaded) {
     if (!loaded.validation.valid) {
       const details = loaded.validation.issues
@@ -70,6 +77,7 @@ export async function startPreviewCommand(
   const exportPresets = readExportPresets(cwd);
   const resolvedDir = resolvePreviewDirectory({
     cwd,
+    targetBaseDir: displayBase,
     ...(options.targetDir ? { targetDir: options.targetDir } : {}),
     ...(config ? { config } : {}),
     exportPresets,
@@ -109,7 +117,7 @@ export async function startPreviewCommand(
 
   if (!hasIndexHtml) {
     warnings.push(
-      `No index.html found in ${formatDisplayPath(cwd, resolvedDir.dir)}. Requests to "/" will return 404 until a Godot Web build is exported there.`,
+      `No index.html found in ${formatDisplayPath(displayBase, resolvedDir.dir)}. Requests to "/" will return 404 until a Godot Web build is exported there.`,
     );
   }
 
@@ -123,7 +131,7 @@ export async function startPreviewCommand(
     },
   });
 
-  const displayDir = formatDisplayPath(cwd, server.rootDir);
+  const displayDir = formatDisplayPath(displayBase, server.rootDir);
   const sourceLabel =
     resolvedDir.source === "cli-arg"
       ? "CLI argument"

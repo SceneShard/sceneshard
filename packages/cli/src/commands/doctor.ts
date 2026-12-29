@@ -1,9 +1,15 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { styleText } from "node:util";
-import { loadConfig } from "../config/loader.js";
+import { loadConfig, resolveProjectAndConfigPaths } from "../config/loader.js";
 import type { SceneShardConfig } from "../config/schema.js";
 import {
+  evaluateExportDirGitIgnore,
+  evaluateGitIgnore,
+  findGitWorktreeRoot,
+} from "../git/gitignore.js";
+import {
+  findUncoveredDevTestDirs,
   type GodotExportPreset,
   readExportPresets,
   requiresCrossOriginIsolation,
@@ -47,7 +53,7 @@ export interface DoctorReport {
 }
 
 export interface DoctorOptions {
-  /** Project directory to inspect (defaults to `process.cwd()`). */
+  /** Project directory to inspect (defaults to `dirname(configFile)` when `configFile` is set, otherwise `process.cwd()`). */
   cwd?: string;
   /** Optional explicit path to `sceneshard.config.ts`. */
   configFile?: string;
@@ -80,6 +86,13 @@ function summarizeWebExportDir(dirPath: string): {
 
 function normalizeRelative(cwd: string, p: string): string {
   return normalize(isAbsolute(p) ? p : resolve(cwd, p));
+}
+
+function formatShellArg(value: string): string {
+  if (/[\s"'`$\\&|;<>()]/.test(value)) {
+    return `"${value.replace(/(["\\$`])/g, "\\$1")}"`;
+  }
+  return value;
 }
 
 function resolveTemplateEntries(webTemplates: WebTemplatesProbeResult): GodotWebTemplateDir[] {
@@ -124,7 +137,10 @@ function compareMajorMinor(a: ParsedGodotVersion, b: ParsedGodotVersion): number
  * Runs SceneShard project, Web export preset, and local toolchain diagnostics.
  */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorReport> {
-  const cwd = resolve(options.cwd ?? process.cwd());
+  const { projectDir: cwd, resolvedConfigFile } = resolveProjectAndConfigPaths({
+    ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+    ...(options.configFile !== undefined ? { configFile: options.configFile } : {}),
+  });
   const checks: DoctorCheck[] = [];
   const prober = options.probeToolchain ?? probeLocalToolchain;
 
@@ -137,7 +153,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       status: "fail",
       title: "project.godot",
       message: `No project.godot found in ${cwd}.`,
-      remediation: "Run `sceneshard doctor` from your Godot 4 project root or pass `--dir <path>`.",
+      remediation:
+        "Run `sceneshard doctor` from your Godot 4 project root, pass `--dir <path>`, or pass `--config <path/to/sceneshard.config.ts>`.",
     });
   } else {
     checks.push({
@@ -198,7 +215,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   // 2. Inspect sceneshard.config.ts
   let loadedConfig: SceneShardConfig | undefined;
   try {
-    const configResult = await loadConfig(cwd, options.configFile);
+    const configResult = await loadConfig(cwd, resolvedConfigFile);
     if (!configResult) {
       checks.push({
         id: "config.exists",
@@ -380,6 +397,19 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
             "Web preset has thread_support=false and extensions_support=false (runs without SharedArrayBuffer; `sceneshard preview` still enables COOP/COEP by default).",
         });
       }
+
+      const uncoveredDevTestDirs = findUncoveredDevTestDirs(cwd, selectedWebPreset.excludeFilters);
+      if (uncoveredDevTestDirs.length > 0) {
+        const suggestedFilters = uncoveredDevTestDirs.map((dir) => `${dir}*`).join(", ");
+        checks.push({
+          id: "web.exclude-filter",
+          category: "web-export",
+          status: "info",
+          title: "Dev/test directory export filter",
+          message: `Found dev/test ${uncoveredDevTestDirs.length === 1 ? "directory" : "directories"} (${uncoveredDevTestDirs.join(", ")}) not covered by exclude_filter in Web preset "${selectedWebPreset.name}".`,
+          remediation: `Optional — if not needed at runtime, add "${suggestedFilters}" to exclude_filter in export_presets.cfg (Project -> Export -> "${selectedWebPreset.name}" -> Resources) so test assets are not packed into .pck builds.`,
+        });
+      }
     }
   }
 
@@ -414,13 +444,63 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         remediation: "Re-export your Godot 4 Web build into this directory before previewing.",
       });
     } else {
+      const presetLabel = selectedWebPreset?.name ?? loadedConfig?.web.preset ?? "Web";
       checks.push({
         id: "web.export-artifacts",
         category: "web-export",
         status: "info",
         title: "Exported Web build",
         message: `No exported Web build found yet in "${resolvedExportDir}".`,
-        remediation: `Export your Web preset${selectedWebPreset ? ` ("${selectedWebPreset.name}")` : ""} from Godot Editor or via \`godot --headless --export-release "${selectedWebPreset?.name ?? "Web"}"\`, then run \`sceneshard preview\`.`,
+        remediation: `Export your Web preset${selectedWebPreset ? ` ("${selectedWebPreset.name}")` : ""} from Godot Editor or via \`mkdir -p ${formatShellArg(resolvedExportDir)} && godot --headless --export-release "${presetLabel}"\`, then run \`sceneshard preview\`.`,
+      });
+    }
+  }
+
+  // Git worktree .gitignore hygiene checks (walking up to repo root for subdirectory support)
+  const gitRoot = findGitWorktreeRoot(cwd);
+  if (gitRoot) {
+    if (resolvedExportDir) {
+      const absExportDir = isAbsolute(resolvedExportDir)
+        ? resolvedExportDir
+        : resolve(cwd, resolvedExportDir);
+      const exportIgnore = evaluateExportDirGitIgnore(gitRoot, absExportDir);
+      if (exportIgnore.insideWorktree) {
+        if (exportIgnore.ignored) {
+          checks.push({
+            id: "web.gitignore-export-dir",
+            category: "web-export",
+            status: "pass",
+            title: "Web export .gitignore",
+            message: `Export directory "${resolvedExportDir}" is ignored by .gitignore.`,
+          });
+        } else {
+          const suggestedEntry = exportIgnore.worktreeRelativePath
+            ? `/${exportIgnore.worktreeRelativePath}/`
+            : `/${resolvedExportDir.replace(/^\/+|\/+$/g, "")}/`;
+          checks.push({
+            id: "web.gitignore-export-dir",
+            category: "web-export",
+            status: "warn",
+            title: "Web export .gitignore",
+            message: `Export directory "${resolvedExportDir}" is not ignored by .gitignore (risks committing large .wasm/.pck binaries).`,
+            remediation: `Add "${suggestedEntry}" to .gitignore in ${gitRoot} so exported Web binaries are not committed to Git.`,
+          });
+        }
+      }
+    }
+
+    const presetsIgnore = evaluateGitIgnore(gitRoot, join(cwd, "export_presets.cfg"), {
+      isDirectory: false,
+    });
+    if (presetsIgnore.insideWorktree && presetsIgnore.ignored) {
+      checks.push({
+        id: "web.gitignore-export-presets",
+        category: "web-export",
+        status: "info",
+        title: "export_presets.cfg .gitignore",
+        message: "export_presets.cfg is ignored by .gitignore.",
+        remediation:
+          "Headless CI exports require a committed Web preset in export_presets.cfg, whereas gitignoring export_presets.cfg prevents accidentally committing platform signing secrets. If you use headless CI exports, commit export_presets.cfg without embedded signing keys/passwords (pass secrets via environment variables instead).",
       });
     }
   }
